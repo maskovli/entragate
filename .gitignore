@@ -18,7 +18,6 @@ output/
 
 # Temp / scratch
 temp*
-*copy*
 Untitled*.ps1
 
 # Credentials / secrets

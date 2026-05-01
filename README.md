@@ -98,7 +98,8 @@ EntraGate/
 ├── Public/
 │   ├── Start-EntraGate.ps1  # Dashboard entry point
 │   ├── Invoke-GatePim.ps1   # PIM activation module
-│   └── Invoke-GateAccessReview.ps1  # Access Reviews module
+│   ├── Invoke-GateAccessReview.ps1  # Access Reviews module
+│   └── Copy-GateUser.ps1    # User lifecycle helper
 ├── Tests/                   # Pester tests
 ├── docs/                    # Screenshots, architecture notes
 └── _standalone/             # Original standalone scripts (reference)

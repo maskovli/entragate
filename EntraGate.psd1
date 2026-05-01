@@ -20,6 +20,7 @@
     'Start-EntraGate'
     'Invoke-GatePim'
     'Invoke-GateAccessReview'
+    'Copy-GateUser'
     # Future:
     # 'Invoke-GateGuestLifecycle'
     # 'Invoke-GateRiskyUsers'
