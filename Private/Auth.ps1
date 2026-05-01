@@ -25,6 +25,10 @@ $script:RequiredGraphScopes = @(
   # Risky users / sign-ins
   'IdentityRiskEvent.Read.All'
   'IdentityRiskyUser.Read.All'
+  # User lifecycle (Copy-GateUser)
+  'User.ReadWrite.All'
+  'Group.ReadWrite.All'
+  'Directory.ReadWrite.All'
 )
 
 function Invoke-GateGraphLogin {

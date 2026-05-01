@@ -39,7 +39,7 @@ Think of it as **InTUI, but for Entra ID** — PIM activation, Access Reviews, g
 Install-Module EntraGate -Scope CurrentUser
 
 # Or clone and import directly
-git clone https://github.com/YOUR_USERNAME/EntraGate.git
+git clone https://github.com/maskovli/entragate.git
 Import-Module ./EntraGate/EntraGate.psd1
 
 # Launch

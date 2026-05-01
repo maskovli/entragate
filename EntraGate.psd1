@@ -35,8 +35,8 @@
   PrivateData = @{
     PSData = @{
       Tags         = @('Entra', 'EntraID', 'PIM', 'AccessReview', 'IdentityGovernance', 'TUI', 'Terminal', 'Azure', 'Security')
-      LicenseUri   = 'https://github.com/maskovli/workbench/blob/main/entragate/LICENSE'
-      ProjectUri   = 'https://github.com/maskovli/workbench/tree/main/entragate'
+      LicenseUri   = 'https://github.com/maskovli/entragate/blob/main/LICENSE'
+      ProjectUri   = 'https://github.com/maskovli/entragate'
       IconUri      = ''
       ReleaseNotes = 'Initial release — PIM Activation + Access Reviews.'
     }
