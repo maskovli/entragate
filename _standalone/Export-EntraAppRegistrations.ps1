@@ -29,6 +29,16 @@
   Supports ~ and relative paths.
 
 .NOTES
+  Name       : Export-EntraAppRegistrations.ps1
+  Project    : EntraGate
+  Repository : https://github.com/maskovli/entragate
+  Author     : Marius A. Skovli
+  Created    : 2025-11-21
+  Modified   : 2026-06-05
+  Version    : 1.0.0
+  Requires   : PowerShell 7.2+, Microsoft.Graph SDK (Authentication, Applications, Identity.SignIns) 2.15.0+
+  License    : MIT (see LICENSE)
+
   Requires PowerShell 7+ and the Microsoft.Graph SDK.
   First time:
     Install-Module Microsoft.Graph -Scope CurrentUser -Force

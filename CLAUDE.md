@@ -15,7 +15,8 @@ Private/Duration.ps1    # ConvertTo-IsoDuration, Get-MinFromIso
 Public/Start-EntraGate.ps1      # Main entry: dashboard + menu loop
 Public/Invoke-GatePim.ps1       # PIM activation — Directory, Groups, Azure Resources ✓
 Public/Invoke-GateAccessReview.ps1  # Access Reviews (STUB — needs migration)
-_standalone/            # Original working scripts — use as reference for migration
+_standalone/            # Operational scripts (+ README.md) — Entra governance/oversight & MCP enablement; migration reference
+docs/                   # Runbooks: entra-mcp-enterprise-setup.md (setup/ops), entra-mcp-playbook.md (oversight prompts)
 Tests/                  # Pester tests
 ```
 
@@ -56,3 +57,4 @@ All commits are made by **Marius A. Skovli**.
 - ANSI color codes for terminal UI (256-color safe)
 - Conventional commits: feat:, fix:, docs:, refactor:
 - Norwegian comments OK in non-exported code
+- **`_standalone/` script headers**: every script carries a metadata block in its `.NOTES` — Name, Project, Repository, Author (**Marius A. Skovli**), Created, Modified, Version, Requires, License (**MIT**). Update `Modified`/`Version` when editing; see `_standalone/README.md`.

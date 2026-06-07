@@ -43,6 +43,16 @@
   traverse all child MGs and their subscriptions.
 
 .NOTES
+  Name       : Export-AzureRbacAssignments.ps1
+  Project    : EntraGate
+  Repository : https://github.com/maskovli/entragate
+  Author     : Marius A. Skovli
+  Created    : 2025-12-05
+  Modified   : 2026-06-05
+  Version    : 1.0.0
+  Requires   : PowerShell 7.2+, Az.Accounts 2.15.0+, Az.Resources 6.17.0+
+  License    : MIT (see LICENSE)
+
   Requires PowerShell 7+ and the Az modules: Az.Accounts, Az.Resources.
   First time:
     Install-Module Az -Scope CurrentUser -Force

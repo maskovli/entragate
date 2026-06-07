@@ -51,6 +51,16 @@
   Output directory (default: current dir).
 
 .NOTES
+  Name       : Find-EntraShadowAccounts.ps1
+  Project    : EntraGate
+  Repository : https://github.com/maskovli/entragate
+  Author     : Marius A. Skovli
+  Created    : 2025-11-07
+  Modified   : 2026-06-05
+  Version    : 1.0.0
+  Requires   : PowerShell 7.2+, Microsoft.Graph SDK (Authentication, Users) 2.15.0+; optional Microsoft.PowerShell.ConsoleGuiTools for -SelectWithGrid
+  License    : MIT (see LICENSE)
+
   Requires Microsoft.Graph PS SDK:
     Install-Module Microsoft.Graph -Scope CurrentUser -Force
   Scopes used: User.Read, Directory.Read.All, UserAuthenticationMethod.Read.All
