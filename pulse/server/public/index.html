@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Project Ridge — Identity · Endpoint · XDR · Governance</title>
+<style>
+  :root {
+    --bg: #161616; --panel: #1e1e1e; --panel2: #252525; --border: #333;
+    --text: #e6e6e6; --muted: #9a9a9a; --faint: #6e6e6e;
+    --blue: #4d8df0; --green: #3fb950; --red: #f85149; --amber: #d29922; --purple: #a371f7;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    background: var(--bg); color: var(--text); min-height: 100vh;
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  header {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 16px 28px 0; gap: 16px; flex-wrap: wrap;
+  }
+  header h1 { font-size: 19px; font-weight: 700; }
+  header .sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  .conn { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--muted); }
+  .conn .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--faint); }
+  .conn.on { color: var(--green); } .conn.on .dot { background: var(--green); }
+  nav { display: flex; gap: 4px; padding: 12px 28px 0; border-bottom: 1px solid var(--border); }
+  nav button {
+    background: none; border: none; color: var(--muted); font: inherit; font-size: 14px;
+    padding: 10px 18px; cursor: pointer; border-bottom: 2px solid transparent; display: flex; align-items: center; gap: 8px;
+  }
+  nav button:hover { color: var(--text); }
+  nav button.active { color: var(--text); border-bottom-color: var(--blue); }
+  nav button .key { font-size: 11px; color: var(--faint); border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; }
+  nav button.active .key { color: var(--blue); border-color: var(--blue); }
+  main { padding: 22px 28px; max-width: 1500px; }
+  .tab { display: none; }
+  .tab.active { display: block; }
+  h2 { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .07em; margin: 0 0 12px; }
+  section { margin-bottom: 26px; }
+  .grid-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .metric {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px;
+    border-left: 3px solid var(--faint);
+  }
+  .metric.good { border-left-color: var(--green); }
+  .metric.warning { border-left-color: var(--amber); }
+  .metric.critical { border-left-color: var(--red); }
+  .metric .label { font-size: 12px; color: var(--muted); }
+  .metric .value { font-size: 26px; font-weight: 700; margin-top: 4px; }
+  .metric .unit { font-size: 14px; font-weight: 400; color: var(--muted); margin-left: 3px; }
+  .two-col { display: grid; grid-template-columns: 1.6fr 1fr; gap: 20px; align-items: start; }
+  @media (max-width: 1000px) { .two-col { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; }
+  .empty { color: var(--faint); text-align: center; padding: 40px 20px; }
+  /* map */
+  .mapwrap { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 10px; }
+  svg.map { width: 100%; height: auto; display: block; }
+  svg.map path.land { fill: #2a2a2a; stroke: #3a3a3a; stroke-width: 0.4; }
+  .loc { fill: var(--blue); fill-opacity: .55; stroke: var(--blue); stroke-width: 1; }
+  .loc.fail { fill: var(--red); stroke: var(--red); }
+  .maplegend { display: flex; gap: 18px; font-size: 12px; color: var(--muted); padding: 6px 6px 2px; }
+  .maplegend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; vertical-align: 0; }
+  /* deployments */
+  .dcard { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; }
+  .dcard .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+  .dcard .name { font-size: 15px; font-weight: 700; }
+  .badge { font-size: 11.5px; font-weight: 600; padding: 3px 11px; border-radius: 999px; }
+  .badge.inProgress { background: #1c3d6e; color: #8ab8f8; }
+  .badge.succeeded { background: #1d3b24; color: #6fd388; }
+  .badge.failed { background: #4d1a17; color: #f49d97; }
+  .badge.unknown { background: #3a3a3a; color: var(--muted); }
+  .bar { height: 8px; background: var(--panel2); border-radius: 5px; overflow: hidden; margin-bottom: 10px; }
+  .bar > div { height: 100%; background: var(--blue); border-radius: 5px; transition: width .6s ease; }
+  .dcard.succeeded .bar > div { background: var(--green); }
+  .dcard.failed .bar > div { background: var(--red); }
+  .dstats { display: flex; gap: 28px; font-size: 13px; }
+  .dstats .l { font-size: 10.5px; color: var(--faint); text-transform: uppercase; letter-spacing: .07em; }
+  .dstats .v { font-weight: 700; margin-top: 2px; }
+  .dmeta { color: var(--muted); font-size: 12px; border-top: 1px solid var(--border); margin-top: 10px; padding-top: 8px; display: flex; gap: 16px; flex-wrap: wrap; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  /* certs */
+  .certrow { display: flex; justify-content: space-between; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+  .certrow:last-child { border-bottom: none; }
+  .certrow .days { font-weight: 700; }
+  .certrow.ok .days { color: var(--green); }
+  .certrow.warning .days { color: var(--amber); }
+  .certrow.critical .days { color: var(--red); }
+  /* alerts */
+  .alertbars { display: flex; flex-direction: column; gap: 10px; }
+  .arow { display: grid; grid-template-columns: 90px 1fr 40px; align-items: center; gap: 10px; font-size: 13px; }
+  .atrack { height: 10px; background: var(--panel2); border-radius: 5px; overflow: hidden; }
+  .atrack > div { height: 100%; border-radius: 5px; }
+  .ahigh > div { background: var(--red); } .amedium > div { background: var(--amber); }
+  .alow > div { background: var(--blue); } .ainformational > div { background: var(--faint); }
+  /* feed */
+  .evt { display: flex; gap: 11px; padding: 10px 4px; border-bottom: 1px solid var(--border); }
+  .evt:last-child { border-bottom: none; }
+  .evt .stripe { width: 3px; border-radius: 2px; flex-shrink: 0; background: var(--faint); }
+  .evt.critical .stripe { background: var(--red); }
+  .evt.warning .stripe { background: var(--amber); }
+  .evt.info .stripe { background: var(--blue); }
+  .evt .title { font-size: 13px; }
+  .evt.critical .title { color: #ff8d85; font-weight: 600; }
+  .evt .detail { color: var(--muted); font-size: 12px; }
+  .evt .when { color: var(--faint); font-size: 12px; white-space: nowrap; margin-left: auto; padding-left: 10px; }
+  .tag { font-size: 10px; font-weight: 700; letter-spacing: .04em; color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 0 6px; margin-right: 6px; vertical-align: 1px; }
+  .sechead { display: flex; justify-content: space-between; align-items: center; }
+  .action { font-size: 13px; color: var(--blue); background: #1c2a3f; border: 1px solid #2c4a73; border-radius: 8px; padding: 7px 14px; text-decoration: none; white-space: nowrap; }
+  .action:hover { background: #24344d; }
+  .action .sub { color: var(--faint); font-size: 11px; }
+  /* governance apps */
+  .approw { padding: 11px 0; border-bottom: 1px solid var(--border); }
+  .approw:last-child { border-bottom: none; }
+  .approw .head { display: flex; align-items: center; gap: 8px; }
+  .approw .nm { font-size: 13.5px; font-weight: 500; }
+  .approw .pub { color: var(--muted); font-size: 12px; }
+  .approw .perms { color: var(--muted); font-size: 12px; margin-top: 4px; }
+  .pill { font-size: 10px; font-weight: 700; letter-spacing: .03em; padding: 1px 7px; border-radius: 999px; }
+  .pill.ai { background: #3a2a55; color: #c6a8f5; }
+  .pill.thirdParty { background: #4d3a17; color: #e8bd6f; }
+  .pill.microsoft { background: #1c3d6e; color: #8ab8f8; }
+  .pill.user { background: #4d1a17; color: #f49d97; }
+  .pill.admin { background: #1d3b24; color: #6fd388; }
+  .pill.high { background: #4d1a17; color: #ff8d85; }
+  .pill.medium { background: #4d3a17; color: #e8bd6f; }
+  .pill.low { background: #3a3a3a; color: var(--muted); }
+  .prow { display: flex; justify-content: space-between; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+  .prow:last-child { border-bottom: none; }
+  .prow .pv { font-weight: 600; }
+  .prow.good .pv { color: var(--green); } .prow.warning .pv { color: var(--amber); } .prow.critical .pv { color: var(--red); }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Project Ridge</h1>
+    <div class="sub" id="lastUpdate">Waiting for data…</div>
+  </div>
+  <div class="conn" id="conn"><span class="dot"></span><span id="connText">Connecting</span></div>
+</header>
+<nav id="nav">
+  <button data-tab="identity" class="active"><span class="key">1</span>Identity</button>
+  <button data-tab="endpoint"><span class="key">2</span>Endpoint</button>
+  <button data-tab="xdr"><span class="key">3</span>XDR</button>
+  <button data-tab="governance"><span class="key">4</span>Governance</button>
+</nav>
+<main>
+  <div class="tab active" id="tab-identity">
+    <section>
+      <div class="sechead">
+        <h2>Identity metrics</h2>
+        <a class="action" href="entragate://pim" title="Launches EntraGate PIM activation in a terminal on this workstation. Requires the one-time entragate:// handler (see pulse/launcher).">Activate PIM roles ↗</a>
+      </div>
+      <div class="grid-metrics" id="identity-metrics"></div>
+    </section>
+    <div class="two-col">
+      <section>
+        <h2>Sign-in locations (last 24h)</h2>
+        <div class="mapwrap">
+          <svg class="map" viewBox="0 0 1000 500" id="map" preserveAspectRatio="xMidYMid meet" role="img" aria-label="World map of sign-in locations">
+            <path class="land" id="land" d=""></path>
+            <g id="dots"></g>
+          </svg>
+          <div class="maplegend"><span><i style="background:var(--blue)"></i>Successful sign-in</span><span><i style="background:var(--red)"></i>Includes failures</span></div>
+        </div>
+      </section>
+      <section><h2>Identity feed</h2><div class="card" id="identity-feed"></div></section>
+    </div>
+  </div>
+
+  <div class="tab" id="tab-endpoint">
+    <section><h2>Endpoint metrics</h2><div class="grid-metrics" id="endpoint-metrics"></div></section>
+    <div class="two-col">
+      <section><h2>Enrollments &amp; deployments</h2><div id="endpoint-deployments"></div></section>
+      <div>
+        <section><h2>Certificate &amp; token status</h2><div class="card" id="endpoint-certs"></div></section>
+        <section><h2>Endpoint feed</h2><div class="card" id="endpoint-feed"></div></section>
+      </div>
+    </div>
+  </div>
+
+  <div class="tab" id="tab-xdr">
+    <section><h2>XDR metrics</h2><div class="grid-metrics" id="xdr-metrics"></div></section>
+    <div class="two-col">
+      <section><h2>Active alerts by severity</h2><div class="card" id="xdr-alerts"></div></section>
+      <section><h2>XDR feed</h2><div class="card" id="xdr-feed"></div></section>
+    </div>
+  </div>
+
+  <div class="tab" id="tab-governance">
+    <section><h2>App &amp; data governance</h2><div class="grid-metrics" id="governance-metrics"></div></section>
+    <div class="two-col">
+      <section>
+        <h2>AI connectors &amp; third-party apps</h2>
+        <div class="card" id="governance-apps"></div>
+      </section>
+      <div>
+        <section><h2>Consent posture</h2><div class="card" id="governance-posture"></div></section>
+        <section><h2>Consent &amp; app feed</h2><div class="card" id="governance-feed"></div></section>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script src="/worldmap.js"></script>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const hms = (d) => new Date(d).toLocaleTimeString('en-GB');
+  const dur = (s) => s >= 3600
+    ? Math.floor(s / 3600) + 'h ' + String(Math.floor((s % 3600) / 60)).padStart(2, '0') + 'm'
+    : Math.floor(s / 60) + 'm ' + String(s % 60).padStart(2, '0') + 's';
+  const STATUS = { inProgress: 'In Progress', succeeded: 'Succeeded', failed: 'Failed', unknown: 'Unknown' };
+  const TYPETAG = { breakglass: 'BREAK-GLASS', pim: 'PIM', ca: 'COND. ACCESS', compliance: 'COMPLIANCE', autopilot: 'AUTOPILOT', risk: 'RISK', alert: 'ALERT', consent: 'CONSENT', appcred: 'APP CRED', aiconnector: 'AI CONNECTOR' };
+  const DOMAIN_OF = { breakglass: 'identity', pim: 'identity', ca: 'identity', risk: 'identity', compliance: 'endpoint', autopilot: 'endpoint', alert: 'xdr', consent: 'governance', appcred: 'governance', aiconnector: 'governance' };
+
+  let active = 'identity';
+  let latest = null;
+
+  if (typeof WORLD_PATH === 'string') $('land').setAttribute('d', WORLD_PATH);
+  const px = (lon) => ((lon + 180) / 360) * 1000;
+  const py = (lat) => ((90 - lat) / 180) * 500;
+
+  function metricCard(m) {
+    const cls = m.severity ? ' ' + esc(m.severity) : '';
+    const val = typeof m.value === 'number' ? m.value.toLocaleString('en-GB') : esc(m.value);
+    return `<div class="metric${cls}"><div class="label">${esc(m.label)}</div><div class="value">${val}${m.unit ? `<span class="unit">${esc(m.unit)}</span>` : ''}</div></div>`;
+  }
+
+  function renderMetrics(id, section) {
+    const el = $(id);
+    const metrics = section?.metrics ?? [];
+    el.innerHTML = metrics.length ? metrics.map(metricCard).join('')
+      : '<div class="empty">No metrics yet — run the collector.</div>';
+  }
+
+  function renderMap(section) {
+    const locs = section?.locations ?? [];
+    $('dots').innerHTML = locs.map((l) => {
+      const r = Math.max(4, Math.min(16, 4 + Math.sqrt(l.count)));
+      return `<circle class="loc${l.failures > 0 ? ' fail' : ''}" cx="${px(l.lon).toFixed(1)}" cy="${py(l.lat).toFixed(1)}" r="${r.toFixed(1)}"><title>${esc(l.city ?? '')}${l.country ? ', ' + esc(l.country) : ''} — ${l.count} sign-ins${l.failures ? ', ' + l.failures + ' failed' : ''}</title></circle>`;
+    }).join('');
+  }
+
+  const PLATFORM = { windows: 'WINDOWS', apple: 'APPLE' };
+  const ymd = (d) => new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+
+  function renderDeployments(id, deps) {
+    const el = $(id);
+    el.innerHTML = (deps && deps.length) ? deps.map((d) => {
+      const timeStat = d.platform === 'apple'
+        ? `<div><div class="l">Enrolled</div><div class="v">${ymd(d.startedAt)}</div></div>`
+        : `<div><div class="l">Total time</div><div class="v">${dur(d.totalTimeSeconds)}</div></div>`;
+      return `
+      <div class="dcard ${esc(d.status)}">
+        <div class="top"><span class="name">${PLATFORM[d.platform] ? `<span class="tag">${PLATFORM[d.platform]}</span>` : ''}${esc(d.device)}</span><span class="badge ${esc(d.status)}">${STATUS[d.status] ?? esc(d.status)}</span></div>
+        <div class="bar"><div style="width:${d.percentComplete}%"></div></div>
+        <div class="dstats">
+          <div><div class="l">Complete</div><div class="v">${d.percentComplete}%</div></div>
+          ${timeStat}
+          ${d.phase ? `<div><div class="l">Phase</div><div class="v">${esc(d.phase)}</div></div>` : ''}
+        </div>
+        ${d.currentTask ? `<div class="dmeta mono">${esc(d.currentTask)}</div>` : ''}
+        <div class="dmeta">${d.profile ? `<span>Profile: ${esc(d.profile)}</span>` : ''}${d.user ? `<span>User: ${esc(d.user)}</span>` : ''}<span>Updated: ${hms(d.updatedAt)}</span></div>
+      </div>`;
+    }).join('')
+      : '<div class="empty">No active enrollments.</div>';
+  }
+
+  function renderCerts(id, section) {
+    const certs = section?.certificates ?? [];
+    $(id).innerHTML = certs.length ? certs.map((c) => `
+      <div class="certrow ${esc(c.status)}">
+        <div><div>${esc(c.name)}</div>${c.expires ? `<div style="color:var(--faint);font-size:12px">Expires ${esc(c.expires)}</div>` : ''}</div>
+        <div class="days">${c.daysLeft != null ? c.daysLeft + ' d' : '—'}</div>
+      </div>`).join('')
+      : '<div class="empty">No certificate data.</div>';
+  }
+
+  function renderAlerts(id, section) {
+    const a = section?.alerts;
+    if (!a) { $(id).innerHTML = '<div class="empty">No alert data.</div>'; return; }
+    const max = Math.max(1, a.high, a.medium, a.low, a.informational);
+    const row = (k, lbl) => `<div class="arow"><span>${lbl}</span><div class="atrack a${k}"><div style="width:${Math.round((a[k] / max) * 100)}%"></div></div><span style="text-align:right;font-weight:700">${a[k]}</span></div>`;
+    $(id).innerHTML = `<div class="alertbars">${row('high', 'High')}${row('medium', 'Medium')}${row('low', 'Low')}${row('informational', 'Info')}</div>`;
+  }
+
+  function renderApps(id, section) {
+    const apps = section?.apps ?? [];
+    $(id).innerHTML = apps.length ? apps.map((a) => {
+      const pills = [];
+      if (a.category === 'ai') pills.push('<span class="pill ai">AI</span>');
+      if (a.type === 'thirdParty') pills.push('<span class="pill thirdParty">3RD-PARTY</span>');
+      else if (a.type === 'microsoft') pills.push('<span class="pill microsoft">MICROSOFT</span>');
+      if (a.multiTenant) pills.push('<span class="pill low">MULTI-TENANT</span>');
+      if (a.consentType) pills.push(`<span class="pill ${esc(a.consentType)}">${a.consentType === 'admin' ? 'ADMIN-CONSENT' : a.consentType === 'user' ? 'USER-CONSENT' : 'MIXED'}</span>`);
+      if (a.risk) pills.push(`<span class="pill ${esc(a.risk)}">${esc(a.risk.toUpperCase())} RISK</span>`);
+      const perms = (a.permissions || []).slice(0, 6).join(', ');
+      const more = a.permissionCount > 6 ? ` +${a.permissionCount - 6} more` : '';
+      return `<div class="approw">
+        <div class="head"><span class="nm">${esc(a.name)}</span>${pills.join('')}</div>
+        ${a.publisher ? `<div class="pub">${esc(a.publisher)}${a.lastSignIn ? ' · last used ' + ymd(a.lastSignIn) : ''}</div>` : ''}
+        ${perms ? `<div class="perms">${esc(perms)}${more}</div>` : ''}
+      </div>`;
+    }).join('')
+      : '<div class="empty">No third-party apps surfaced.</div>';
+  }
+
+  function renderPosture(id, section) {
+    const p = section?.posture;
+    const keys = p ? Object.keys(p) : [];
+    $(id).innerHTML = keys.length ? keys.map((k) => {
+      const row = p[k];
+      return `<div class="prow ${row.severity ? esc(row.severity) : ''}"><span style="color:var(--muted)">${esc(row.label)}</span><span class="pv">${esc(row.value)}</span></div>`;
+    }).join('')
+      : '<div class="empty">No consent-policy data.</div>';
+  }
+
+  function renderFeed(id, domain, events) {
+    const evts = (events ?? []).filter((e) => (DOMAIN_OF[e.type] ?? 'identity') === domain);
+    $(id).innerHTML = evts.length ? evts.map((e) => `
+      <div class="evt ${esc(e.severity)}">
+        <div class="stripe"></div>
+        <div>
+          <div class="title">${TYPETAG[e.type] ? `<span class="tag">${TYPETAG[e.type]}</span>` : ''}${esc(e.title)}</div>
+          ${e.detail ? `<div class="detail">${esc(e.detail)}</div>` : ''}
+        </div>
+        <div class="when">${hms(e.timestamp)}</div>
+      </div>`).join('')
+      : '<div class="empty">No events in this domain yet.</div>';
+  }
+
+  function render(state) {
+    latest = state;
+    $('lastUpdate').textContent = state.lastUpdate ? 'Last update: ' + hms(state.lastUpdate) : 'Waiting for data…';
+    renderMetrics('identity-metrics', state.identity);
+    renderMap(state.identity);
+    renderFeed('identity-feed', 'identity', state.events);
+    renderMetrics('endpoint-metrics', state.endpoint);
+    renderDeployments('endpoint-deployments', state.deployments);
+    renderCerts('endpoint-certs', state.endpoint);
+    renderFeed('endpoint-feed', 'endpoint', state.events);
+    renderMetrics('xdr-metrics', state.xdr);
+    renderAlerts('xdr-alerts', state.xdr);
+    renderFeed('xdr-feed', 'xdr', state.events);
+    renderMetrics('governance-metrics', state.governance);
+    renderApps('governance-apps', state.governance);
+    renderPosture('governance-posture', state.governance);
+    renderFeed('governance-feed', 'governance', state.events);
+  }
+
+  function selectTab(tab) {
+    active = tab;
+    document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+    document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.id === 'tab-' + tab));
+  }
+  $('nav').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) selectTab(b.dataset.tab); });
+  document.addEventListener('keydown', (e) => {
+    if (e.target.tagName === 'INPUT') return;
+    if (e.key === '1') selectTab('identity');
+    if (e.key === '2') selectTab('endpoint');
+    if (e.key === '3') selectTab('xdr');
+    if (e.key === '4') selectTab('governance');
+  });
+
+  function setConn(on) {
+    $('conn').classList.toggle('on', on);
+    $('connText').textContent = on ? 'Connected' : 'Reconnecting…';
+  }
+
+  fetch('/api/state').then((r) => r.json()).then(render).catch(() => {});
+  const es = new EventSource('/api/stream');
+  es.addEventListener('state', (ev) => { setConn(true); render(JSON.parse(ev.data)); });
+  es.onopen = () => setConn(true);
+  es.onerror = () => setConn(false);
+</script>
+</body>
+</html>
