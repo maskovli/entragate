@@ -29,17 +29,25 @@ $script:RequiredGraphScopes = @(
   'User.ReadWrite.All'
   'Group.ReadWrite.All'
   'Directory.ReadWrite.All'
+  # Break-glass / emergency access (Invoke-GateBreakGlass)
+  'UserAuthenticationMethod.Read.All'
+  'UserAuthenticationMethod.ReadWrite.All'
+  'Policy.Read.All'
+  'AuditLog.Read.All'
+  'Domain.Read.All'
 )
 
 function Invoke-GateGraphLogin {
-  <# .SYNOPSIS  Force a fresh Graph login. Clears old contexts first. #>
-  param([string]$Method, [string]$TenantId)
+  <# .SYNOPSIS  Force a fresh Graph login (interactive browser). Clears old contexts first. #>
+  param([string]$TenantId)
 
   if (Get-Command Disconnect-MgGraph -ErrorAction SilentlyContinue) {
     Disconnect-MgGraph -ErrorAction SilentlyContinue | Out-Null
   }
   if (Get-Command Clear-MgContext -ErrorAction SilentlyContinue) {
-    Clear-MgContext -Scope Process -Force -ErrorAction SilentlyContinue
+    # CurrentUser scope: clears the persistent token cache so a forced re-login /
+    # account switch truly resets (matches ContextScope='CurrentUser' below).
+    Clear-MgContext -Scope CurrentUser -Force -ErrorAction SilentlyContinue
   }
   # Drop lingering Az session when switching identity
   if (Get-Command Disconnect-AzAccount -ErrorAction SilentlyContinue) {
@@ -50,24 +58,24 @@ function Invoke-GateGraphLogin {
   $connArgs = @{
     Scopes       = $script:RequiredGraphScopes
     NoWelcome    = $true
-    ContextScope = 'Process'
+    # CurrentUser (the default) persists the token in the OS-protected cache so
+    # sign-in survives across sessions — no re-auth on every launch (silent SSO,
+    # and WAM on Windows once a broker redirect URI is added). 'Process' would
+    # force a fresh interactive login every time. On shared/multi-user machines
+    # use [S]witch account / Disconnect to clear the cache. See
+    # pulse/docs/ENTRAGATE-DELIVERY.md.
+    ContextScope = 'CurrentUser'
   }
   if ($TenantId) { $connArgs.TenantId = $TenantId }
 
-  $useDevice = ($Method -eq 'DeviceCode') -or ($PSVersionTable.OS -match 'Darwin' -and $Method -eq 'Auto')
-
-  if ($useDevice) {
-    Write-Cyber "Connecting to Microsoft Graph (Device Code)..." 'AUTH' 'Yellow'
-    $connArgs.UseDeviceCode = $true
+  # Interactive browser auth (authorization code + PKCE) only. Device code flow
+  # is intentionally not used: it is a common phishing vector, and Microsoft
+  # recommends blocking it tenant-wide via Conditional Access.
+  Write-Cyber "Connecting to Microsoft Graph (interactive browser)..." 'AUTH' 'Yellow'
+  try {
     Connect-MgGraph @connArgs
-  } else {
-    Write-Cyber "Connecting to Microsoft Graph (Interactive)..." 'AUTH' 'Yellow'
-    try { Connect-MgGraph @connArgs }
-    catch {
-      Write-Warning "Interactive failed, falling back to Device Code..."
-      $connArgs.UseDeviceCode = $true
-      Connect-MgGraph @connArgs
-    }
+  } catch {
+    throw "Interactive sign-in failed: $($_.Exception.Message). EntraGate needs an interactive browser session — there is no device code fallback."
   }
 
   $ctx = Get-MgContext
@@ -90,8 +98,6 @@ function Connect-GateGraph {
   #>
   param(
     [string] $TenantId,
-    [ValidateSet('Auto','Interactive','DeviceCode')]
-    [string] $Auth = 'Auto',
     [switch] $ForceLogin
   )
 
@@ -99,7 +105,7 @@ function Connect-GateGraph {
   $script:GateSession.CachedTenantName = $null
   $script:GateSession.AzConnected      = $false
 
-  if ($ForceLogin) { Invoke-GateGraphLogin -Method $Auth -TenantId $TenantId; return }
+  if ($ForceLogin) { Invoke-GateGraphLogin -TenantId $TenantId; return }
 
   $ctx = Get-MgContext -ErrorAction SilentlyContinue
   if ($ctx -and $ctx.Account) {
@@ -124,11 +130,11 @@ function Connect-GateGraph {
 
       switch -Regex ($ans) {
         '^(q|Q)$' { throw "Aborted by user." }
-        '^(s|S)$' { Invoke-GateGraphLogin -Method $Auth -TenantId $TenantId; return }
+        '^(s|S)$' { Invoke-GateGraphLogin -TenantId $TenantId; return }
         default {
           if ($tenantMismatch) {
             Write-Host "Re-authenticating for requested tenant..." -ForegroundColor Yellow
-            Invoke-GateGraphLogin -Method $Auth -TenantId $TenantId
+            Invoke-GateGraphLogin -TenantId $TenantId
             return
           }
           Write-Cyber "Reusing existing session." 'OK' 'Green'
@@ -139,7 +145,7 @@ function Connect-GateGraph {
     }
   }
 
-  Invoke-GateGraphLogin -Method $Auth -TenantId $TenantId
+  Invoke-GateGraphLogin -TenantId $TenantId
 }
 
 function Connect-GateAzure {
@@ -190,7 +196,7 @@ function Connect-GateAzure {
   }
 
   Write-Cyber "Connecting to Azure as $expectedUpn..." 'AUTH' 'Yellow'
-  Connect-AzAccount -Tenant $expectedTenant -AccountId $expectedUpn -UseDeviceAuthentication -WarningAction SilentlyContinue | Out-Null
+  Connect-AzAccount -Tenant $expectedTenant -AccountId $expectedUpn -WarningAction SilentlyContinue | Out-Null
 
   # Verify
   $newCtx = Get-AzContext -ErrorAction SilentlyContinue
