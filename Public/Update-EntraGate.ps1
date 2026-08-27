@@ -62,6 +62,28 @@ function Update-EntraGate {
     return
   }
 
+  # Is there anything to pull AT ALL? Decide this before complaining about local
+  # changes — refusing over a dirty tree is pointless noise when the remote has
+  # nothing new, which is the normal state on the dev machine that is ahead of origin.
+  $fetch = Invoke-GateGit -ArgumentList @('-C', $repo, 'fetch', '--quiet')
+  if ($fetch.ExitCode -ne 0) {
+    Write-Cyber "Could not reach the remote — comparing against the last fetched state. ($($fetch.Output))" 'WARN' 'Yellow'
+  }
+  $behindRes = Invoke-GateGit -ArgumentList @('-C', $repo, 'rev-list', '--count', 'HEAD..@{u}')
+  $aheadRes  = Invoke-GateGit -ArgumentList @('-C', $repo, 'rev-list', '--count', '@{u}..HEAD')
+  $behind = ($behindRes.ExitCode -eq 0) ? [int]$behindRes.Output : -1
+  $ahead  = ($aheadRes.ExitCode  -eq 0) ? [int]$aheadRes.Output  : 0
+
+  if ($behind -eq 0) {
+    $head = Invoke-GateGit -ArgumentList @('-C', $repo, 'log', '-1', '--format=%h %s')
+    Write-Cyber "Already up to date ($($head.Output))." 'OK' 'Green'
+    if ($ahead -gt 0) {
+      Write-Cyber "Local is $ahead commit(s) ahead of the remote — push when ready; other machines update from there." 'INFO' 'Cyan'
+    }
+    return
+  }
+  if ($behind -gt 0) { Write-Cyber "Remote has $behind new commit(s)." 'INFO' 'Cyan' }
+
   $dirty = Invoke-GateGit -ArgumentList @('-C', $repo, 'status', '--porcelain')
   if ($dirty.ExitCode -eq 0 -and $dirty.Output) {
     $n = @($dirty.Output -split "`n").Count
@@ -89,4 +111,17 @@ function Update-EntraGate {
     Write-Cyber "Updated: $($before.Output)  ->  $($after.Output)" 'OK' 'Green'
     Write-Cyber "Start a new pwsh (or Import-Module EntraGate -Force) to load the new code." 'INFO' 'Cyan'
   }
+}
+
+# ── Direct-run trampoline ────────────────────────────────────────────────────
+# Public/*.ps1 files are function definitions the module loader dot-sources —
+# executing one as a script therefore did NOTHING and exited silently, which
+# reads as "broken". When this file is run directly (./Update-EntraGate.ps1),
+# delegate to the installed module, where the private helpers this function
+# needs (Write-Cyber, Get-GateInstallInfo, Invoke-GateGit) actually exist.
+# InvocationName is '.' when dot-sourced and '&' when called as a block; any
+# other value means a real script invocation.
+if ($MyInvocation.InvocationName -notin @('.', '&')) {
+  Import-Module EntraGate -ErrorAction Stop
+  EntraGate\Update-EntraGate @args
 }

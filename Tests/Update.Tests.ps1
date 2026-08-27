@@ -75,13 +75,15 @@ Describe 'Resolve-GateInstallMode' {
 
 Describe 'Update-EntraGate' {
 
-    It 'Puller ikke over ukommiterte endringer uten -Force' {
+    It 'Puller ikke over ukommiterte endringer uten -Force (når remote faktisk har nytt)' {
         InModuleScope EntraGate {
             Mock Get-GateInstallInfo { [pscustomobject]@{ Mode='Symlink'; ModuleBase='/m'; Repo='/repo'; Version='0.1.0' } }
             Mock Invoke-GateGit {
                 $cmd = $ArgumentList -join ' '
-                if ($cmd -match 'abbrev-ref')       { return [pscustomobject]@{ ExitCode=0; Output='origin/main' } }
-                if ($cmd -match 'status')           { return [pscustomobject]@{ ExitCode=0; Output=' M fil.ps1' } }
+                if ($cmd -match 'abbrev-ref')            { return [pscustomobject]@{ ExitCode=0; Output='origin/main' } }
+                if ($cmd -match 'rev-list --count HEAD') { return [pscustomobject]@{ ExitCode=0; Output='2' } }  # behind
+                if ($cmd -match 'rev-list')              { return [pscustomobject]@{ ExitCode=0; Output='0' } }  # ahead
+                if ($cmd -match 'status')                { return [pscustomobject]@{ ExitCode=0; Output=' M fil.ps1' } }
                 [pscustomobject]@{ ExitCode=0; Output='' }
             }
             Update-EntraGate -Confirm:$false
@@ -89,19 +91,44 @@ Describe 'Update-EntraGate' {
         }
     }
 
-    It 'Puller (kun fast-forward) når arbeidstreet er rent' {
+    It 'Puller (kun fast-forward) når arbeidstreet er rent og remote har nytt' {
         InModuleScope EntraGate {
             Mock Get-GateInstallInfo { [pscustomobject]@{ Mode='Symlink'; ModuleBase='/m'; Repo='/repo'; Version='0.1.0' } }
             Mock Invoke-GateGit {
                 $cmd = $ArgumentList -join ' '
-                if ($cmd -match 'abbrev-ref') { return [pscustomobject]@{ ExitCode=0; Output='origin/main' } }
-                if ($cmd -match 'status')     { return [pscustomobject]@{ ExitCode=0; Output='' } }
-                if ($cmd -match 'log -1|log') { return [pscustomobject]@{ ExitCode=0; Output='abc123 siste' } }
-                if ($cmd -match 'pull')       { return [pscustomobject]@{ ExitCode=0; Output='Already up to date.' } }
+                if ($cmd -match 'abbrev-ref')            { return [pscustomobject]@{ ExitCode=0; Output='origin/main' } }
+                if ($cmd -match 'rev-list --count HEAD') { return [pscustomobject]@{ ExitCode=0; Output='1' } }
+                if ($cmd -match 'rev-list')              { return [pscustomobject]@{ ExitCode=0; Output='0' } }
+                if ($cmd -match 'status')                { return [pscustomobject]@{ ExitCode=0; Output='' } }
+                if ($cmd -match 'log')                   { return [pscustomobject]@{ ExitCode=0; Output='abc123 siste' } }
+                if ($cmd -match 'pull')                  { return [pscustomobject]@{ ExitCode=0; Output='Updating...' } }
                 [pscustomobject]@{ ExitCode=0; Output='' }
             }
             Update-EntraGate -Confirm:$false
             Should -Invoke Invoke-GateGit -Times 1 -ParameterFilter { ($ArgumentList -join ' ') -match 'pull --ff-only' }
+        }
+    }
+
+    It 'Sier "up to date" og hopper over skittent-tre-maset når remote ikke har noe nytt' {
+        # Regresjonen fra dev-maskinen: lokal main FORAN origin + ukommitterte filer
+        # ga "commit/stash first" — meningsløst når det ikke finnes noe å pulle.
+        InModuleScope EntraGate {
+            Mock Get-GateInstallInfo { [pscustomobject]@{ Mode='Symlink'; ModuleBase='/m'; Repo='/repo'; Version='0.1.0' } }
+            Mock Write-Cyber { }
+            Mock Invoke-GateGit {
+                $cmd = $ArgumentList -join ' '
+                if ($cmd -match 'abbrev-ref')            { return [pscustomobject]@{ ExitCode=0; Output='origin/main' } }
+                if ($cmd -match 'rev-list --count HEAD') { return [pscustomobject]@{ ExitCode=0; Output='0' } }  # behind 0
+                if ($cmd -match 'rev-list')              { return [pscustomobject]@{ ExitCode=0; Output='3' } }  # ahead 3
+                if ($cmd -match 'status')                { return [pscustomobject]@{ ExitCode=0; Output=' M skitten.ps1' } }
+                if ($cmd -match 'log')                   { return [pscustomobject]@{ ExitCode=0; Output='8874051 feat' } }
+                [pscustomobject]@{ ExitCode=0; Output='' }
+            }
+            Update-EntraGate -Confirm:$false
+            Should -Invoke Invoke-GateGit -Times 0 -ParameterFilter { ($ArgumentList -join ' ') -match 'pull' }
+            Should -Invoke Write-Cyber -Times 1 -ParameterFilter { $Text -match 'Already up to date' }
+            Should -Invoke Write-Cyber -Times 1 -ParameterFilter { $Text -match 'ahead of the remote' }
+            Should -Invoke Write-Cyber -Times 0 -ParameterFilter { $Text -match 'uncommitted' }
         }
     }
 
