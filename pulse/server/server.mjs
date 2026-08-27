@@ -7,7 +7,10 @@
 //   PORT            listen port (default 8080)
 //   PULSE_API_KEY   shared secret required on POST /api/ingest (header: x-api-key)
 //   MAX_EVENTS      feed retention (default 200)
-//   DEPLOYMENT_TTL_HOURS  prune deployments not updated within N hours (default 24)
+//   DEPLOYMENT_TTL_HOURS      prune deployments not updated within N hours (default 24)
+//   PULSE_STATE_DIR           durable-state directory (default ./.data next to server)
+//   PULSE_STATE_FILE          override the full state-file path
+//   PULSE_TREND_WINDOW_HOURS  posture-trend comparison window (default 24)
 
 import http from 'node:http';
 import { readFileSync } from 'node:fs';
@@ -15,11 +18,17 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import crypto from 'node:crypto';
 
+import { createStore } from './store.mjs';
+import { computeExec, execHistoryEntry } from './exec.mjs';
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT ?? 8080);
 const API_KEY = process.env.PULSE_API_KEY ?? '';
 const MAX_EVENTS = Number(process.env.MAX_EVENTS ?? 200);
 const DEPLOYMENT_TTL_MS = Number(process.env.DEPLOYMENT_TTL_HOURS ?? 24) * 3600 * 1000;
+const STATE_DIR = process.env.PULSE_STATE_DIR ?? path.join(__dirname, '.data');
+const STATE_FILE = process.env.PULSE_STATE_FILE ?? path.join(STATE_DIR, 'state.json');
+const TREND_WINDOW_HOURS = Number(process.env.PULSE_TREND_WINDOW_HOURS ?? 24);
 
 if (!API_KEY) {
   console.warn('[pulse] PULSE_API_KEY is not set — ingest is DISABLED until you set it.');
@@ -28,21 +37,32 @@ if (!API_KEY) {
 const indexHtml = readFileSync(path.join(__dirname, 'public', 'index.html'));
 const worldmapJs = readFileSync(path.join(__dirname, 'public', 'worldmap.js'));
 
-/** @type {Map<string, object>} */
-const deployments = new Map();
-/** @type {object[]} newest first */
-let events = [];
-let lastUpdate = null;
-/** Domain sections pushed by the collector: identity, endpoint, xdr, governance */
-const sections = { identity: null, endpoint: null, xdr: null, governance: null };
+// Durable signal store — survives restart (replaces the prototype's in-memory state,
+// the correctness gap flagged in pulse/docs/PRODUCT.md). Sections, events, deployments
+// and a rolling exec-snapshot history all persist to one JSON file.
+const store = createStore({ file: STATE_FILE });
+const state = store.load();
+// Recompute the executive projection from whatever was restored so the dashboard
+// shows last-known posture immediately on boot, before the first new ingest cycle.
+state.exec = computeExec(state, { trendWindowHours: TREND_WINDOW_HOURS, atStartup: true });
 
 /** @type {Set<http.ServerResponse>} */
 const sseClients = new Set();
 
 function snapshot() {
-  const deps = [...deployments.values()]
+  const deps = Object.values(state.deployments)
     .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
-  return { deployments: deps, events, lastUpdate, ...sections };
+  return {
+    deployments: deps,
+    events: state.events,
+    lastUpdate: state.lastUpdate,
+    identity: state.sections.identity,
+    endpoint: state.sections.endpoint,
+    xdr: state.sections.xdr,
+    governance: state.sections.governance,
+    serviceHealth: state.sections.serviceHealth,
+    exec: state.exec,
+  };
 }
 
 function broadcast() {
@@ -54,8 +74,8 @@ function broadcast() {
 
 function pruneDeployments() {
   const cutoff = Date.now() - DEPLOYMENT_TTL_MS;
-  for (const [id, d] of deployments) {
-    if (new Date(d.updatedAt).getTime() < cutoff) deployments.delete(id);
+  for (const [id, d] of Object.entries(state.deployments)) {
+    if (new Date(d.updatedAt).getTime() < cutoff) delete state.deployments[id];
   }
 }
 
@@ -176,11 +196,11 @@ function sanitizeSection(s) {
 
 function ingest(body) {
   let touched = false;
-  for (const name of ['identity', 'endpoint', 'xdr', 'governance']) {
+  for (const name of ['identity', 'endpoint', 'xdr', 'governance', 'serviceHealth']) {
     if (body[name] !== undefined) {
       const clean = sanitizeSection(body[name]);
       if (clean) {
-        sections[name] = clean;
+        state.sections[name] = clean;
         touched = true;
       }
     }
@@ -189,27 +209,32 @@ function ingest(body) {
     for (const raw of body.deployments) {
       const d = sanitizeDeployment(raw);
       if (!d) continue;
-      const existing = deployments.get(d.id);
+      const existing = state.deployments[d.id];
       if (existing) d.startedAt = existing.startedAt;
-      deployments.set(d.id, d);
+      state.deployments[d.id] = d;
       touched = true;
     }
   }
   if (Array.isArray(body.events)) {
-    const known = new Set(events.map((e) => e.id));
+    const known = new Set(state.events.map((e) => e.id));
     for (const raw of body.events) {
       const e = sanitizeEvent(raw);
       if (!e || known.has(e.id)) continue;
-      events.push(e);
+      state.events.push(e);
       known.add(e.id);
       touched = true;
     }
-    events.sort((a, b) => String(b.timestamp).localeCompare(String(a.timestamp)));
-    events = events.slice(0, MAX_EVENTS);
+    state.events.sort((a, b) => String(b.timestamp).localeCompare(String(a.timestamp)));
+    state.events = state.events.slice(0, MAX_EVENTS);
   }
   if (touched) {
-    lastUpdate = new Date().toISOString();
+    state.lastUpdate = new Date().toISOString();
     pruneDeployments();
+    // Compute the exec projection against the PRIOR history (so "what changed"
+    // compares this cycle to the last), then append this cycle's compact snapshot.
+    state.exec = computeExec(state, { trendWindowHours: TREND_WINDOW_HOURS });
+    store.pushHistory(execHistoryEntry(state.exec, state));
+    store.persist();
     broadcast();
   }
   return touched;
@@ -309,4 +334,12 @@ setInterval(() => {
 
 server.listen(PORT, () => {
   console.log(`[pulse] listening on :${PORT} — ingest ${API_KEY ? 'enabled' : 'DISABLED (set PULSE_API_KEY)'}`);
+  console.log(`[pulse] durable state: ${STATE_FILE} (history: ${state.history.length} snapshots restored)`);
 });
+
+// Persist the latest state on shutdown so an orderly stop/restart loses nothing.
+for (const sig of ['SIGTERM', 'SIGINT']) {
+  process.on(sig, () => {
+    try { store.flush(); } finally { process.exit(0); }
+  });
+}

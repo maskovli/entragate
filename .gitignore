@@ -8,6 +8,17 @@
 *.json.bak
 output/
 
+# Ad-hoc CA / tenant exports and scratch scripts (EG-1 — may hold real tenant data)
+ca-export.json
+**/ca-export.json
+Tests/*.json
+Tests/test.ps1
+Tests/test2.ps1
+
+# Project Ridge durable signal store (holds real tenant data — never commit)
+pulse/server/.data/
+.entragate-pulse-state.json
+
 # Binaries / packages
 *.zip
 *.exe
@@ -27,3 +38,6 @@ Untitled*.ps1
 secrets.ps1
 *-secret*
 *-creds*
+
+# Internal / tenant-specific operational docs (never publish to this public repo)
+docs/internal/

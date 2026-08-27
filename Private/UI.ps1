@@ -23,12 +23,26 @@ function Show-GateSessionBar {
   param([string]$Account, [string]$TenantName, [string]$TenantId)
   $c = "`e[38;5;51m"; $d = "`e[38;5;240m"; $r = "`e[0m"
   $tidShort = if ($TenantId.Length -gt 12) { "$($TenantId.Substring(0,8))..." } else { $TenantId }
-  @(
-    "${c}╠══════════════════════════════════════════════════════════════════╣${r}"
-    "${c}║${r}  ${d}Account:${r}  $($Account.PadRight(52))  ${c}║${r}"
-    "${c}║${r}  ${d}Tenant :${r}  $TenantName ${d}($tidShort)${r}$(' ' * [math]::Max(0, 42 - $TenantName.Length - $tidShort.Length))  ${c}║${r}"
-    "${c}╚══════════════════════════════════════════════════════════════════╝${r}"
-  ) | ForEach-Object { Write-Host $_ }
+
+  # Pad on VISIBLE width only — the ANSI colour codes around the tenant id are zero-width,
+  # so counting the raw string (as this did) left the right border short by the length of
+  # the parentheses and separator. Both rows carry the same 52-column value field.
+  $field = 52
+  $rows  = @(
+    @{ Label = 'Account:'; Plain = $Account;                            Pretty = $Account }
+    @{ Label = 'Tenant :'; Plain = "$TenantName ($tidShort)";            Pretty = "$TenantName ${d}($tidShort)${r}" }
+  )
+
+  Write-Host "${c}╠══════════════════════════════════════════════════════════════════╣${r}"
+  foreach ($row in $rows) {
+    $plain = if ($row.Plain.Length -gt $field) { $row.Plain.Substring(0, $field) } else { $row.Plain }
+    $pad   = ' ' * [math]::Max(0, $field - $plain.Length)
+    # Re-truncating the pretty form is not worth it: values this long are already rare,
+    # and the plain form is what determines padding.
+    $value = if ($row.Plain.Length -gt $field) { $plain } else { $row.Pretty }
+    Write-Host "${c}║${r}  ${d}$($row.Label)${r}  $value$pad  ${c}║${r}"
+  }
+  Write-Host "${c}╚══════════════════════════════════════════════════════════════════╝${r}"
 }
 
 function Write-Cyber {

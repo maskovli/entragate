@@ -6,7 +6,7 @@ function Resolve-GateScopeName {
   param([string]$DirectoryScopeId)
   if ([string]::IsNullOrEmpty($DirectoryScopeId) -or $DirectoryScopeId -eq '/') {
     $name = Get-GateTenantName
-    return if ($name) { "Tenant — $name" } else { 'Tenant' }
+    return ($name ? "Tenant — $name" : 'Tenant')
   }
   if ($DirectoryScopeId -match '/administrativeUnits/(?<id>[0-9a-fA-F-]+)') {
     return "AU: $($Matches.id)"
@@ -17,16 +17,14 @@ function Resolve-GateScopeName {
 function Get-GateDirRoleMaxIso {
   param([string]$RoleDefinitionId)
   try {
-    $assign = Get-MgPolicyRoleManagementPolicyAssignment `
-                -Filter "scopeId eq '/' and scopeType eq 'DirectoryRole'" `
-                -ExpandProperty "policy(`$expand=rules)" -All
+    $assign = Invoke-GateGraphGet "v1.0/policies/roleManagementPolicyAssignments?`$filter=scopeId eq '/' and scopeType eq 'DirectoryRole'&`$expand=policy(`$expand=rules)"
     $durs = @()
     foreach ($a in $assign) {
-      if ($a.RoleDefinitionId -and $a.RoleDefinitionId -ne $RoleDefinitionId) { continue }
-      foreach ($r in $a.Policy.Rules) {
+      if ($a.roleDefinitionId -and $a.roleDefinitionId -ne $RoleDefinitionId) { continue }
+      foreach ($r in $a.policy.rules) {
         if ($r.'@odata.type' -eq '#microsoft.graph.unifiedRoleManagementPolicyExpirationRule' -and
-            $r.Target.Caller -eq 'EndUser' -and $r.Target.Level -eq 'Assignment' -and $r.MaximumDuration) {
-          $durs += $r.MaximumDuration
+            $r.target.caller -eq 'EndUser' -and $r.target.level -eq 'Assignment' -and $r.maximumDuration) {
+          $durs += $r.maximumDuration
         }
       }
     }
@@ -62,22 +60,22 @@ function Get-GateGroupMaxIso {
 function Get-GateDirEligibleRows {
   $meId = Get-GateUserId
   $defs = @{}
-  Get-MgRoleManagementDirectoryRoleDefinition -All | ForEach-Object { $defs[$_.Id] = $_ }
-  $eligible = Get-MgRoleManagementDirectoryRoleEligibilityScheduleInstance -Filter "principalId eq '$meId'" -All
-  $active   = Get-MgRoleManagementDirectoryRoleAssignmentScheduleInstance  -Filter "principalId eq '$meId'" -All
+  Invoke-GateGraphGet "v1.0/roleManagement/directory/roleDefinitions?`$select=id,displayName" | ForEach-Object { $defs[$_.id] = $_ }
+  $eligible = Invoke-GateGraphGet "v1.0/roleManagement/directory/roleEligibilityScheduleInstances?`$filter=principalId eq '$meId'"
+  $active   = Invoke-GateGraphGet "v1.0/roleManagement/directory/roleAssignmentScheduleInstances?`$filter=principalId eq '$meId'"
   $activeSet = @{}
-  foreach ($a in $active) { $activeSet["$($a.RoleDefinitionId)|$($a.DirectoryScopeId)"] = 1 }
+  foreach ($a in $active) { $activeSet["$($a.roleDefinitionId)|$($a.directoryScopeId)"] = 1 }
 
   $rows = foreach ($e in $eligible) {
-    $name = if ($defs[$e.RoleDefinitionId]) { $defs[$e.RoleDefinitionId].DisplayName } else { $e.RoleDefinitionId }
+    $name = if ($defs[$e.roleDefinitionId]) { $defs[$e.roleDefinitionId].displayName } else { $e.roleDefinitionId }
     [pscustomobject]@{
       Category               = 'Directory'
       Name                   = $name
-      Scope                  = Resolve-GateScopeName $e.DirectoryScopeId
-      ActiveNow              = $activeSet.ContainsKey("$($e.RoleDefinitionId)|$($e.DirectoryScopeId)")
-      Dir_RoleDefinitionId   = $e.RoleDefinitionId
-      Dir_ScopeId            = if ([string]::IsNullOrEmpty($e.DirectoryScopeId)) { '/' } else { $e.DirectoryScopeId }
-      Dir_EligibilitySchedId = $e.RoleEligibilityScheduleId
+      Scope                  = Resolve-GateScopeName $e.directoryScopeId
+      ActiveNow              = $activeSet.ContainsKey("$($e.roleDefinitionId)|$($e.directoryScopeId)")
+      Dir_RoleDefinitionId   = $e.roleDefinitionId
+      Dir_ScopeId            = if ([string]::IsNullOrEmpty($e.directoryScopeId)) { '/' } else { $e.directoryScopeId }
+      Dir_EligibilitySchedId = $e.roleEligibilityScheduleId
       IsSeparator            = $false
     }
   }
@@ -87,22 +85,22 @@ function Get-GateDirEligibleRows {
 function Get-GateDirActiveRows {
   $meId = Get-GateUserId
   $defs = @{}
-  Get-MgRoleManagementDirectoryRoleDefinition -All | ForEach-Object { $defs[$_.Id] = $_ }
-  $act = Get-MgRoleManagementDirectoryRoleAssignmentScheduleInstance -Filter "principalId eq '$meId'" -All
+  Invoke-GateGraphGet "v1.0/roleManagement/directory/roleDefinitions?`$select=id,displayName" | ForEach-Object { $defs[$_.id] = $_ }
+  $act = Invoke-GateGraphGet "v1.0/roleManagement/directory/roleAssignmentScheduleInstances?`$filter=principalId eq '$meId'"
 
   $rows = foreach ($a in $act) {
-    $name    = if ($defs[$a.RoleDefinitionId]) { $defs[$a.RoleDefinitionId].DisplayName } else { $a.RoleDefinitionId }
-    $ends    = $a.EndDateTime
+    $name    = if ($defs[$a.roleDefinitionId]) { $defs[$a.roleDefinitionId].displayName } else { $a.roleDefinitionId }
+    $ends    = $a.endDateTime
     $minLeft = if ($ends) { [math]::Round([math]::Max(0, ([datetimeoffset]$ends).UtcDateTime.Subtract([datetime]::UtcNow).TotalMinutes)) } else { $null }
     [pscustomobject]@{
       Category             = 'Directory'
       Name                 = $name
-      Scope                = Resolve-GateScopeName $a.DirectoryScopeId
+      Scope                = Resolve-GateScopeName $a.directoryScopeId
       Ends                 = $ends
       MinutesLeft          = $minLeft
       ActiveNow            = $true
-      Dir_RoleDefinitionId = $a.RoleDefinitionId
-      Dir_ScopeId          = if ([string]::IsNullOrEmpty($a.DirectoryScopeId)) { '/' } else { $a.DirectoryScopeId }
+      Dir_RoleDefinitionId = $a.roleDefinitionId
+      Dir_ScopeId          = if ([string]::IsNullOrEmpty($a.directoryScopeId)) { '/' } else { $a.directoryScopeId }
       IsSeparator          = $false
     }
   }
@@ -163,10 +161,32 @@ function Get-GateGroupActiveRows {
 }
 
 function Get-GateAzScopes {
-  param([string[]]$AzureScopes)
+  <#
+  .SYNOPSIS  Subscription scopes to probe for Azure resource PIM, limited to this tenant.
+  .DESCRIPTION
+    Get-AzSubscription with no tenant filter returns every subscription the account can
+    reach, including guest/B2B tenants. PIM is then queried on each with a token issued
+    by THIS tenant, which Azure rejects per foreign subscription
+    ("InvalidAuthenticationTokenTenant: the access token is from the wrong issuer") —
+    one warning per subscription, and the enumeration itself warns once per tenant it
+    cannot get a token for. Restrict to subscriptions actually owned by the signed-in
+    tenant; cross-tenant Azure PIM needs its own Az sign-in against that tenant.
+  #>
+  param([string[]]$AzureScopes, [string]$TenantId)
   if ($AzureScopes -and $AzureScopes.Count -gt 0) { return $AzureScopes }
+
+  # Get-AzSubscription -TenantId needs a GUID; -TenantId here may be a domain.
+  $tid = if ($TenantId -and (Test-GateGuid $TenantId)) { $TenantId }
+         else { (Get-MgContext -ErrorAction SilentlyContinue).TenantId }
+
   try {
-    return @(Get-AzSubscription -ErrorAction Stop | ForEach-Object { "/subscriptions/$($_.Id)" })
+    $subs = if ($tid) { Get-AzSubscription -TenantId $tid -ErrorAction Stop -WarningAction SilentlyContinue }
+            else { Get-AzSubscription -ErrorAction Stop -WarningAction SilentlyContinue }
+    $usable = @($subs | Where-Object { $_.State -eq 'Enabled' })
+    if (@($subs).Count -gt 0 -and $usable.Count -eq 0) {
+      Write-Cyber "No enabled subscriptions in tenant $tid — skipping Azure resource roles." 'SKIP' 'DarkYellow'
+    }
+    return @($usable | ForEach-Object { "/subscriptions/$($_.Id)" })
   } catch {
     Write-Warning "Could not enumerate subscriptions: $($_.Exception.Message)"
     return @()
@@ -178,7 +198,7 @@ function Get-GateAzEligibleRows {
   Connect-GateAzure -TenantId $TenantId
   $meId = Get-GateUserId
   $rows = @()
-  foreach ($scope in (Get-GateAzScopes -AzureScopes $AzureScopes)) {
+  foreach ($scope in (Get-GateAzScopes -AzureScopes $AzureScopes -TenantId $TenantId)) {
     try {
       $eligible = Get-AzRoleEligibilityScheduleInstance  -Scope $scope -Filter "asTarget()" -ErrorAction Stop
       $active   = Get-AzRoleAssignmentScheduleInstance   -Scope $scope -Filter "asTarget()" -ErrorAction SilentlyContinue
@@ -207,7 +227,7 @@ function Get-GateAzActiveRows {
   Connect-GateAzure -TenantId $TenantId
   $meId = Get-GateUserId
   $rows = @()
-  foreach ($scope in (Get-GateAzScopes -AzureScopes $AzureScopes)) {
+  foreach ($scope in (Get-GateAzScopes -AzureScopes $AzureScopes -TenantId $TenantId)) {
     try {
       $act = Get-AzRoleAssignmentScheduleInstance -Scope $scope -Filter "asTarget()" -ErrorAction Stop
       foreach ($a in $act) {
@@ -234,15 +254,29 @@ function Get-GateAzActiveRows {
 
 # ── Activate / Deactivate helpers ─────────────────────────────────────────────
 
-function Invoke-GatePimActivateDir {
-  param([pscustomobject]$Item, [string]$Iso, [string]$Justification, [string]$TicketSystem, [string]$TicketNumber)
-  $max = Get-GateDirRoleMaxIso -RoleDefinitionId $Item.Dir_RoleDefinitionId
-  if ($max -and (Get-MinFromIso $Iso) -gt (Get-MinFromIso $max)) {
-    Write-Cyber "Requested $Iso exceeds policy max $max — Entra may cap it." 'WARN' 'Yellow'
-  }
+function New-GatePimDirActivationBody {
+  <#
+  .SYNOPSIS  Wire-format request body for a Directory role self-activation. Pure — unit-testable.
+  .DESCRIPTION
+    This body goes over raw REST, so every key lands on the wire exactly as written —
+    unlike the SDK cmdlets, which deserialize into a typed model and silently drop what
+    does not fit. That difference broke activation when this code was ported from the
+    standalone script: it set `activatedUsing`, which is a READ-ONLY navigation property,
+    and Graph rejected every request with "Property activatedUsing in payload has a value
+    that does not match schema." The writable string property that binds a request to a
+    specific eligibility schedule is `targetScheduleId`.
+  #>
+  param(
+    [Parameter(Mandatory)][pscustomobject]$Item,
+    [Parameter(Mandatory)][string]$PrincipalId,
+    [Parameter(Mandatory)][string]$Iso,
+    [string]$Justification,
+    [string]$TicketSystem,
+    [string]$TicketNumber
+  )
   $body = @{
     action           = 'selfActivate'
-    principalId      = (Get-GateUserId)
+    principalId      = $PrincipalId
     roleDefinitionId = $Item.Dir_RoleDefinitionId
     directoryScopeId = $Item.Dir_ScopeId
     justification    = $Justification
@@ -251,13 +285,24 @@ function Invoke-GatePimActivateDir {
       expiration    = @{ type = 'AfterDuration'; duration = $Iso }
     }
   }
-  if ($Item.Dir_EligibilitySchedId) { $body.activatedUsing = $Item.Dir_EligibilitySchedId }
+  if ($Item.Dir_EligibilitySchedId) { $body.targetScheduleId = $Item.Dir_EligibilitySchedId }
   if ($TicketSystem -or $TicketNumber) {
-    $body.ticketInfo = @{ ticketSystem = ($TicketSystem ?? 'N/A'); ticketNumber = $TicketNumber }
+    $body.ticketInfo = @{ ticketSystem = ($TicketSystem ? $TicketSystem : 'N/A'); ticketNumber = $TicketNumber }
   }
-  $req = New-MgRoleManagementDirectoryRoleAssignmentScheduleRequest -BodyParameter $body -ErrorAction Stop
+  return $body
+}
+
+function Invoke-GatePimActivateDir {
+  param([pscustomobject]$Item, [string]$Iso, [string]$Justification, [string]$TicketSystem, [string]$TicketNumber)
+  $max = Get-GateDirRoleMaxIso -RoleDefinitionId $Item.Dir_RoleDefinitionId
+  if ($max -and (Get-MinFromIso $Iso) -gt (Get-MinFromIso $max)) {
+    Write-Cyber "Requested $Iso exceeds policy max $max — Entra may cap it." 'WARN' 'Yellow'
+  }
+  $body = New-GatePimDirActivationBody -Item $Item -PrincipalId (Get-GateUserId) -Iso $Iso `
+            -Justification $Justification -TicketSystem $TicketSystem -TicketNumber $TicketNumber
+  $req = Invoke-MgGraphRequest -Method POST -ContentType 'application/json' -Uri 'https://graph.microsoft.com/v1.0/roleManagement/directory/roleAssignmentScheduleRequests' -Body ($body | ConvertTo-Json -Depth 6) -OutputType PSObject -ErrorAction Stop
   Write-Cyber "Activated Directory: $($Item.Name) ($($Item.Scope))" 'OK' 'Green'
-  [pscustomobject]@{ Category=$Item.Category; Role=$Item.Name; Scope=$Item.Scope; Status=($req.Status ?? 'Sent'); RequestId=$req.Id; Requested=$Iso }
+  [pscustomobject]@{ Category=$Item.Category; Role=$Item.Name; Scope=$Item.Scope; Status=($req.status ?? 'Sent'); RequestId=$req.id; Requested=$Iso }
 }
 
 function Invoke-GatePimDeactivateDir {
@@ -269,9 +314,9 @@ function Invoke-GatePimDeactivateDir {
     directoryScopeId = $Item.Dir_ScopeId
     justification    = ($Justification ?? 'Deactivate via EntraGate')
   }
-  $req = New-MgRoleManagementDirectoryRoleAssignmentScheduleRequest -BodyParameter $body -ErrorAction Stop
+  $req = Invoke-MgGraphRequest -Method POST -ContentType 'application/json' -Uri 'https://graph.microsoft.com/v1.0/roleManagement/directory/roleAssignmentScheduleRequests' -Body ($body | ConvertTo-Json -Depth 6) -OutputType PSObject -ErrorAction Stop
   Write-Cyber "Deactivated Directory: $($Item.Name) ($($Item.Scope))" 'OK' 'Green'
-  [pscustomobject]@{ Category=$Item.Category; Role=$Item.Name; Scope=$Item.Scope; Status=($req.Status ?? 'Sent'); RequestId=$req.Id }
+  [pscustomobject]@{ Category=$Item.Category; Role=$Item.Name; Scope=$Item.Scope; Status=($req.status ?? 'Sent'); RequestId=$req.id }
 }
 
 function Invoke-GatePimActivateGroup {
@@ -292,7 +337,7 @@ function Invoke-GatePimActivateGroup {
     }
   }
   if ($TicketSystem -or $TicketNumber) {
-    $body.ticketInfo = @{ ticketSystem = ($TicketSystem ?? 'N/A'); ticketNumber = $TicketNumber }
+    $body.ticketInfo = @{ ticketSystem = ($TicketSystem ? $TicketSystem : 'N/A'); ticketNumber = $TicketNumber }
   }
   $req = New-MgIdentityGovernancePrivilegedAccessGroupAssignmentScheduleRequest -BodyParameter $body -ErrorAction Stop
   Write-Cyber "Activated Group: $($Item.Name) [$($Item.Scope)]" 'OK' 'Green'
@@ -330,7 +375,7 @@ function Invoke-GatePimActivateAz {
     $params.LinkedRoleEligibilityScheduleId = $Item.Az_LinkedRoleEligibilityScheduleId
   }
   if ($TicketSystem -or $TicketNumber) {
-    $params.TicketSystem = ($TicketSystem ?? 'N/A')
+    $params.TicketSystem = ($TicketSystem ? $TicketSystem : 'N/A')
     $params.TicketNumber = $TicketNumber
   }
   $req = New-AzRoleAssignmentScheduleRequest @params -ErrorAction Stop
@@ -410,7 +455,8 @@ function Invoke-GatePim {
     Invoke-GatePim -PimAction ListActive
     Invoke-GatePim -PimAction Activate -Target Directory -Duration 2h -Justification "Change #1234"
   #>
-  [CmdletBinding()]
+  [CmdletBinding(SupportsShouldProcess)]
+  [OutputType([pscustomobject])]
   param(
     [ValidateSet('Activate','Deactivate','ListEligible','ListActive')]
     [string] $PimAction = 'Activate',
@@ -430,6 +476,9 @@ function Invoke-GatePim {
   if (-not $script:GateSession.GraphConnected) {
     Connect-GateGraph -TenantId $TenantId
   }
+
+  # Workload cmdlets are imported here, not at module load — see Import-GateGraphModule.
+  Import-GateGraphModule -Name 'Microsoft.Graph.Identity.Governance', 'Microsoft.Graph.Groups'
 
   $IncDir = $true; $IncGrp = $true; $IncAz = $true
   switch ($Target) {
@@ -499,6 +548,7 @@ function Invoke-GatePim {
           Write-Cyber "$($item.Name) ($($item.Scope)) already active — skipping." 'SKIP' 'Yellow'
           continue
         }
+        if (-not $PSCmdlet.ShouldProcess("$($item.Name) ($($item.Scope))", "Activate PIM role [$($item.Category)] for $iso")) { continue }
         try {
           $row = switch ($item.Category) {
             'Directory'      { Invoke-GatePimActivateDir   -Item $item -Iso $iso -Justification $Justification -TicketSystem $TicketSystem -TicketNumber $TicketNumber }
@@ -508,7 +558,7 @@ function Invoke-GatePim {
           if ($row) { $summary += $row }
         } catch {
           $summary += [pscustomobject]@{ Category=$item.Category; Role=$item.Name; Scope=$item.Scope; Status='Error'; RequestId=$null; Requested=$iso; Error=$_.Exception.Message }
-          Write-Cyber "$($item.Category): $($item.Name) → $($_.Exception.Message)" 'ERR' 'Red'
+          Write-Cyber "$($item.Category): $($item.Name) → $(Get-GateGraphErrorMessage $_)" 'ERR' 'Red'
         }
       }
       if ($summary.Count -gt 0) {
@@ -537,6 +587,7 @@ function Invoke-GatePim {
 
       $summary = @()
       foreach ($item in $picked) {
+        if (-not $PSCmdlet.ShouldProcess("$($item.Name) ($($item.Scope))", "Deactivate PIM role [$($item.Category)]")) { continue }
         try {
           $row = switch ($item.Category) {
             'Directory'      { Invoke-GatePimDeactivateDir   -Item $item -Justification $Justification }
@@ -546,7 +597,7 @@ function Invoke-GatePim {
           if ($row) { $summary += $row }
         } catch {
           $summary += [pscustomobject]@{ Category=$item.Category; Role=$item.Name; Scope=$item.Scope; Status='Error'; RequestId=$null; Error=$_.Exception.Message }
-          Write-Cyber "$($item.Category): $($item.Name) → $($_.Exception.Message)" 'ERR' 'Red'
+          Write-Cyber "$($item.Category): $($item.Name) → $(Get-GateGraphErrorMessage $_)" 'ERR' 'Red'
         }
       }
       if ($summary.Count -gt 0) {

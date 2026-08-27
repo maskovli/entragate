@@ -8,13 +8,20 @@ for Microsoft Entra Identity Governance (PIM, Access Reviews, Guest Lifecycle, e
 ## Architecture
 
 ```
-EntraGate.psm1          # Module loader — dot-sources Private/ then Public/
+EntraGate.psm1          # Module loader — resolves the Graph SDK version, imports ONLY
+                        #   Microsoft.Graph.Authentication, then dot-sources Private/ + Public/
+                        #   Also: Resolve-GateGraphVersion, Import-GateGraphModule (lazy workloads)
 Private/Auth.ps1        # Shared auth: Connect-GateGraph, Connect-GateAzure, Get-GateUserId, Get-GateTenantName
+                        #   + Test-GateTenantMatch, Test-GateInteractiveHost, Get-GateAuthRecord
+Private/Config.ps1      # Tenant-aware settings: Get-GateConfig (~/.entragate/config.json)
+Private/Dashboard.ps1   # Get-GateDashboard — bounded, progress-reporting counter collection
 Private/UI.ps1          # Shared UI: Show-GateBanner, Write-Cyber, Select-GateItems
 Private/Duration.ps1    # ConvertTo-IsoDuration, Get-MinFromIso
 Public/Start-EntraGate.ps1      # Main entry: dashboard + menu loop
 Public/Invoke-GatePim.ps1       # PIM activation — Directory, Groups, Azure Resources ✓
-Public/Invoke-GateAccessReview.ps1  # Access Reviews (STUB — needs migration)
+Public/Invoke-GateAccessReview.ps1  # Access Reviews — list/approve/deny pending decisions ✓
+tools/Install-EntraGate.ps1     # Link/copy module into the user module path (`gate` from anywhere)
+tools/Start-EntraGateSession.ps1 # Launch a session in a dedicated terminal window
 _standalone/            # Operational scripts (+ README.md) — Entra governance/oversight & MCP enablement; migration reference
 docs/                   # Runbooks: entra-mcp-enterprise-setup.md (setup/ops), entra-mcp-playbook.md (oversight prompts)
 Tests/                  # Pester tests
@@ -30,10 +37,97 @@ Tests/                  # Pester tests
 - **Duration**: Use `ConvertTo-IsoDuration` — handles 0.5h, 0,5h, 1h30m, etc.
 - **Azure lazy connect**: `Connect-GateAzure` is only called when Azure Resources are needed
 
+### Graph module imports — lazy, never at module load
+
+Only `Microsoft.Graph.Authentication` is imported when the module loads (0.4s; importing
+all five cost 7.1s). Workload modules are imported by the feature that needs them:
+
+```powershell
+Import-GateGraphModule -Name 'Microsoft.Graph.Identity.Governance', 'Microsoft.Graph.Groups'
+```
+
+- Call it right after `Connect-GateGraph` in the public function, never at file scope
+- Prefer `Invoke-GateGraphGet` / `Invoke-MgGraphRequest` (raw REST) over workload cmdlets —
+  no import needed, and it was ~5x faster for the role-management endpoints
+- **Raw REST sends the hashtable verbatim — SDK cmdlets silently drop schema-invalid keys.**
+  Porting an SDK `-BodyParameter` body to raw REST can surface latent bugs the SDK masked:
+  the PIM body carried `activatedUsing` (a read-only navigation property) for months without
+  harm via the cmdlet, then broke every activation with 400 BadRequest once sent raw. When
+  porting a write, dry-run the exact wire body with `isValidationOnly = $true` first
+- Surface Graph failures with `Get-GateGraphErrorMessage $_` — never `$_.Exception.Message`,
+  which is only "Response status code does not indicate success". The real reason
+  (error.code/message) lives in `$_.ErrorDetails.Message` behind the HTTP header dump
+- All imports are pinned to `$script:GateGraphVersion`; workload modules pin Authentication
+  to an exact version, so a mixed set fails with "assembly with same name is already loaded"
+
+### Tenant-agnostic by default — no customer values in the module
+
+EntraGate runs at many customers and is a community tool. Naming conventions must not be
+hardcoded; resolve them from config and let the operator override per tenant:
+
+```powershell
+$cfg = Get-GateConfig -TenantId (Get-MgContext).TenantId
+if (-not $Prefix) { $Prefix = $cfg.BreakGlassPrefix }
+```
+
+- Shipped defaults are generic (`CA-Exclude-BreakGlass`, `breakglass`) — Spirhed/customer
+  conventions live in `~/.entragate/config.json`, keyed by tenant GUID or domain
+- Add a new setting to `$script:GateConfigDefaults` **and** `$script:GateConfigKeyMap`
+- Same rule for user-facing text: no customer or vendor names (e.g. "your password
+  manager", not a specific product)
+
+### Auth pitfalls that caused a two-minute hang — do not regress these
+
+- **`-TenantId` may be a GUID *or* a domain.** Never compare it directly to
+  `$ctx.TenantId` (a GUID) — a domain can never match, which forces a needless
+  interactive re-login. Use `Test-GateTenantMatch`
+- **`Connect-MgGraph` does not throw when the interactive browser flow times out.** It
+  returns normally after ~120s with no context. Always check `Get-MgContext` after it and
+  treat a long elapsed time as a timeout with an explanation
+- **Only pass `-TenantId` to `Connect-MgGraph` when actually switching tenant** — passing
+  it when the cached account already belongs there discards the cached token
+- **Never use `[Environment]::UserInteractive`** — it is hardcoded `$true` on .NET for
+  Unix. Use `Test-GateInteractiveHost` (checks `[Console]::IsInputRedirected`, `$env:CI`,
+  `$env:ENTRAGATE_NONINTERACTIVE`) before any `Read-Host` or interactive sign-in
+- **Dashboard counters must distinguish `$null` (could not read) from `0`** — rendering a
+  missing scope as "0 eligible / no pending reviews" reads as a clean bill of health
+
+## Standalone script conventions — Graph auth & tenant-write safety
+
+Applies to all `_standalone/` scripts (module code uses `Connect-GateGraph` per Key conventions).
+
+**Graph authentication:**
+- Never call `Connect-MgGraph` unconditionally — check `Get-MgContext` first and reuse the
+  existing context when it already covers the required scopes
+- When connecting, always use `-ContextScope CurrentUser -NoWelcome` so the token persists
+  across sessions (silent SSO on subsequent runs — same fix as `Private/Auth.ps1`, commit `938ed6f`)
+- Declare least-privilege scopes explicitly, and include *every* scope the script actually
+  needs (e.g. `User.ReadBasic.All` for user lookups) so one consent covers the whole run —
+  a run must never prompt twice
+
+**Scripts that write to the tenant (CA policies, auth methods, directory objects):**
+- **Dry-run is the default** — writing requires an explicit `-Execute` switch
+- Provide a **`-TestOne` canary mode**: one real write against one low-impact target
+  (prefer a disabled or report-only policy), then stop
+- **Idempotent**: skip objects already in the desired state; safe to re-run
+- **PATCH via full round-trip**: GET the complete sub-object (e.g. CA `conditions`), modify,
+  send it back whole — never patch partial nested objects (Graph replaces e.g. the CA `users`
+  object wholesale, wiping includeUsers/includeRoles/excludeGroups)
+- **Verify every write** with a read-back before reporting success; report failures per object,
+  don't abort the whole run
+
+**Tenant safety principles:**
+- Additive before subtractive: never remove auth methods, exclusions, or access as part of
+  adding something new — tightening back up is a separate, deliberate step
+- Break-glass accounts are excluded from **all** CA policies (including legacy-auth blocks and
+  disabled policies, so future enables inherit the exclusion) — Marius' explicit decision
+- Never weaken tenant-wide policy to work around an auth problem for a single account —
+  fix scoping/exclusions instead
+
 ## Priority tasks
 
 1. ~~**Migrate PIM**~~ ✓ Done — `Public/Invoke-GatePim.ps1` fully migrated from `_standalone/Activate-EntraPimRoles.ps1`.
-2. **Migrate Access Reviews**: `_standalone/Invoke-EntraAccessReview.ps1` → `Public/Invoke-GateAccessReview.ps1` (still stub).
+2. ~~**Migrate Access Reviews**~~ ✓ Done — `Public/Invoke-GateAccessReview.ps1` fully migrated from `_standalone/Invoke-EntraAccessReview.ps1`.
 3. **New modules**: Build Conditional Access, Guest Lifecycle, Risky Users, Expiring Secrets, License Overview as new files in Public/.
 
 ## Testing

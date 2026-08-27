@@ -1,0 +1,145 @@
+{
+  "_comment": [
+    "OS lifecycle reference for posture/Get-PostureOsSupportStatus.",
+    "NEVER fetched at runtime: a jump host may have no egress, and a silent fetch failure",
+    "either blocks the run or fabricates a fallback. Refreshing this file is a reviewable commit.",
+    "",
+    "When 'asOf' is older than 'staleAfterDays', Get-PostureOsSupportStatus returns NotAssessed",
+    "for every device and records a caveat. The version census and release-name mapping still",
+    "emit, because that part does not decay. A report claiming 'supported' from a stale table is",
+    "worse than one that says it does not know.",
+    "",
+    "Windows carries TWO end-of-updates dates. Home/Pro and Enterprise/Education differ by",
+    "twelve months and Graph does not report the edition, so both are stored. Where they straddle",
+    "the current date the status is EditionDependent, naming both."
+  ],
+
+  "asOf": "2026-08-25",
+  "staleAfterDays": 180,
+
+  "sources": [
+    "https://learn.microsoft.com/windows/release-health/windows11-release-information",
+    "https://learn.microsoft.com/lifecycle/products/windows-11-enterprise-and-education",
+    "https://learn.microsoft.com/lifecycle/products/windows-11-home-and-pro",
+    "https://learn.microsoft.com/lifecycle/products/windows-10-enterprise-and-education",
+    "https://support.apple.com/en-us/HT201222 (Apple publishes no end-of-life dates)"
+  ],
+
+  "windows": [
+    { "build": 28000, "releaseId": "26H1", "releaseName": "Windows 11 26H1", "generation": 11,
+      "eouConsumer": "2028-03-14", "eouEnterprise": "2029-03-13",
+      "note": "Preinstall-only release on select new hardware; not offered through Windows Update and not an in-place upgrade path." },
+    { "build": 26200, "releaseId": "25H2", "releaseName": "Windows 11 25H2", "generation": 11,
+      "eouConsumer": "2027-10-12", "eouEnterprise": "2028-10-10" },
+    { "build": 26100, "releaseId": "24H2", "releaseName": "Windows 11 24H2", "generation": 11,
+      "eouConsumer": "2026-10-13", "eouEnterprise": "2027-10-12",
+      "note": "Build 26100 is also Windows Server 2025. ConvertTo-PostureOsVersion marks it Ambiguous when the OS string does not say Server." },
+    { "build": 22631, "releaseId": "23H2", "releaseName": "Windows 11 23H2", "generation": 11,
+      "eouConsumer": "ended", "eouEnterprise": "2026-11-10" },
+    { "build": 22621, "releaseId": "22H2", "releaseName": "Windows 11 22H2", "generation": 11,
+      "eouConsumer": "ended", "eouEnterprise": "ended" },
+    { "build": 22000, "releaseId": "21H2", "releaseName": "Windows 11 21H2", "generation": 11,
+      "eouConsumer": "ended", "eouEnterprise": "ended" },
+
+    { "build": 19045, "releaseId": "22H2", "releaseName": "Windows 10 22H2", "generation": 10,
+      "eouConsumer": "ended", "eouEnterprise": "ended",
+      "note": "Final Windows 10 version. Windows 10 reached end of support 2025-10-14; only LTSC editions continue on their own lifecycles." },
+    { "build": 19044, "releaseId": "21H2", "releaseName": "Windows 10 21H2", "generation": 10,
+      "eouConsumer": "ended", "eouEnterprise": "ended" },
+    { "build": 19043, "releaseId": "21H1", "releaseName": "Windows 10 21H1", "generation": 10,
+      "eouConsumer": "ended", "eouEnterprise": "ended" },
+    { "build": 19042, "releaseId": "20H2", "releaseName": "Windows 10 20H2", "generation": 10,
+      "eouConsumer": "ended", "eouEnterprise": "ended" },
+    { "build": 19041, "releaseId": "2004", "releaseName": "Windows 10 2004", "generation": 10,
+      "eouConsumer": "ended", "eouEnterprise": "ended" },
+    { "build": 18363, "releaseId": "1909", "releaseName": "Windows 10 1909", "generation": 10,
+      "eouConsumer": "ended", "eouEnterprise": "ended" },
+    { "build": 17763, "releaseId": "1809", "releaseName": "Windows 10 1809 / Server 2019", "generation": 10,
+      "eouConsumer": "ended", "eouEnterprise": "ended",
+      "note": "Shared build with Windows Server 2019, which has its own lifecycle." },
+    { "build": 14393, "releaseId": "1607", "releaseName": "Windows 10 1607 / Server 2016", "generation": 10,
+      "eouConsumer": "ended", "eouEnterprise": "ended",
+      "note": "Shared build with Windows Server 2016, which has its own lifecycle." },
+
+    { "build": 25398, "releaseId": "Server 23H2", "releaseName": "Windows Server 23H2", "generation": "server",
+      "eouConsumer": null, "eouEnterprise": null },
+    { "build": 20348, "releaseId": "Server 2022", "releaseName": "Windows Server 2022", "generation": "server",
+      "eouConsumer": null, "eouEnterprise": null }
+  ],
+
+  "windowsServer": [
+    { "build": 28000, "name": "Windows Server (26H1-era build)" },
+    { "build": 26100, "name": "Windows Server 2025" },
+    { "build": 25398, "name": "Windows Server 23H2" },
+    { "build": 20348, "name": "Windows Server 2022" },
+    { "build": 17763, "name": "Windows Server 2019" },
+    { "build": 14393, "name": "Windows Server 2016" },
+    { "build": 9600,  "name": "Windows Server 2012 R2" }
+  ],
+
+  "_windowsServerComment": [
+    "Identification only. Several builds are shared between Windows client and Server",
+    "(26100 is both Windows 11 24H2 and Server 2025), so without this map a Server would be",
+    "reported as a client release with a client end-of-updates date — a wrong finding.",
+    "",
+    "Server lifecycle dates are deliberately absent: this toolkit assesses identity and",
+    "endpoint posture, and servers are rarely Intune-enrolled. Server builds are named",
+    "correctly and returned NotAssessed with a pointer to the Microsoft lifecycle pages,",
+    "rather than judged against dates nobody verified for this purpose."
+  ],
+
+  "macos": [
+    { "major": 26, "name": "Tahoe",     "vendorPublishesNoEol": true },
+    { "major": 15, "name": "Sequoia",   "vendorPublishesNoEol": true },
+    { "major": 14, "name": "Sonoma",    "vendorPublishesNoEol": true },
+    { "major": 13, "name": "Ventura",   "vendorPublishesNoEol": true },
+    { "major": 12, "name": "Monterey",  "vendorPublishesNoEol": true },
+    { "major": 11, "name": "Big Sur",   "vendorPublishesNoEol": true }
+  ],
+
+  "macosLegacy": [
+    { "releaseId": "10.15", "name": "Catalina",    "endedYear": 2022 },
+    { "releaseId": "10.14", "name": "Mojave",      "endedYear": 2021 },
+    { "releaseId": "10.13", "name": "High Sierra", "endedYear": 2020 },
+    { "releaseId": "10.12", "name": "Sierra",      "endedYear": 2019 },
+    { "releaseId": "10.11", "name": "El Capitan",  "endedYear": 2018 }
+  ],
+
+  "_macosComment": [
+    "Apple publishes no end-of-life dates. In practice the current release plus the two",
+    "before it receive security updates, but that is convention, not commitment — so these",
+    "entries carry vendorPublishesNoEol instead of an invented date, and the status is a",
+    "distance measure ('N releases behind') rather than an EOL claim.",
+    "",
+    "Apple moved to year-based numbering at 26 (Tahoe), so majors are not a linear sequence",
+    "from 15. A macOS newer than the newest entry here returns NotAssessed with 'newer than",
+    "the table', which is the correct answer rather than a guess.",
+    "",
+    "'macosLegacy' is keyed by releaseId, not major, because pre-Big-Sur versions all report",
+    "major 10 with the meaningful number in the second component: 10.15 Catalina would",
+    "otherwise collide with macOS 15 Sequoia. These releases stopped receiving security",
+    "updates years ago, so they are reported Unsupported outright rather than distance-measured."
+  ],
+
+  "mobile": [
+    { "platform": "iOS",     "major": 26, "name": "iOS 26",     "vendorPublishesNoEol": true },
+    { "platform": "iOS",     "major": 18, "name": "iOS 18",     "vendorPublishesNoEol": true },
+    { "platform": "iOS",     "major": 17, "name": "iOS 17",     "vendorPublishesNoEol": true },
+    { "platform": "iOS",     "major": 16, "name": "iOS 16",     "vendorPublishesNoEol": true },
+    { "platform": "iPadOS",  "major": 26, "name": "iPadOS 26",  "vendorPublishesNoEol": true },
+    { "platform": "iPadOS",  "major": 18, "name": "iPadOS 18",  "vendorPublishesNoEol": true },
+    { "platform": "iPadOS",  "major": 17, "name": "iPadOS 17",  "vendorPublishesNoEol": true },
+    { "platform": "iPadOS",  "major": 16, "name": "iPadOS 16",  "vendorPublishesNoEol": true },
+    { "platform": "Android", "major": 16, "name": "Android 16", "vendorPublishesNoEol": true },
+    { "platform": "Android", "major": 15, "name": "Android 15", "vendorPublishesNoEol": true },
+    { "platform": "Android", "major": 14, "name": "Android 14", "vendorPublishesNoEol": true },
+    { "platform": "Android", "major": 13, "name": "Android 13", "vendorPublishesNoEol": true },
+    { "platform": "Android", "major": 12, "name": "Android 12", "vendorPublishesNoEol": true }
+  ],
+
+  "_mobileComment": [
+    "Mobile vendors publish no end-of-life dates either, and Android support depends on the",
+    "OEM rather than the platform version. Status is a distance measure only. Device-level",
+    "patch currency belongs to Intune compliance policy, not to this table."
+  ]
+}

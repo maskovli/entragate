@@ -57,7 +57,11 @@ A **GUI** (Avalonia/Photino) — not a TUI — is what unlocks the macOS broker,
 > ⚠️ The first-pass synthesis claimed "everything already uses raw REST" and sized Track A as "days/S". **The adversarial review and a direct code check disproved this:** the repo has **47 workload `Mg*` cmdlet calls and 15 `Az*` calls** vs **23 `Invoke-MgGraphRequest`**. `Public/Invoke-GatePim.ps1` has **zero** raw-REST calls (22 workload cmdlets); `Copy-GateUser.ps1` and `New-GateUser.ps1` are also workload-cmdlet-based. So pruning to `Microsoft.Graph.Authentication`-only is **blocked** until PIM + provisioning are REST-converted — materially more than "S".
 
 1. **Now (trivial, verified):** drop `ContextScope='Process'` → default `CurrentUser` (`Auth.ps1:59`); add Disconnect/cache-clear + shared-machine guidance. **Applied in this change.**
-2. **REST-convert the workload cmdlets** that block the prune: `Invoke-GatePim` (Directory + Groups PIM), `Copy-GateUser`, `New-GateUser`, and the `Get-MgUser`/`Get-MgOrganization` fallbacks in `Auth.ps1`. This is the real bulk of Track A.
+2. **REST-convert the workload cmdlets** that block the prune (the real bulk of Track A), via the shared `Invoke-GateGraphGet` paging helper added to `Private/Auth.ps1` + `Invoke-MgGraphRequest` POSTs:
+   - ✅ **`Invoke-GatePim` Directory path** — `Get-GateDirRoleMaxIso`, `Get-GateDirEligibleRows`, `Get-GateDirActiveRows`, `Invoke-GatePimActivateDir`, `Invoke-GatePimDeactivateDir` now use raw REST (`/roleManagement/directory/*`). **Needs tenant verification.**
+   - ⬜ `Invoke-GatePim` Groups path (`/identityGovernance/privilegedAccess/group/*`, `Get-MgGroup`) and the Groups `Get-GateGroupMaxIso`.
+   - ⬜ `Invoke-GatePim` Azure-Resources path — separate (ARM REST via `management.azure.com`, decision #9).
+   - ⬜ `Copy-GateUser`, `New-GateUser` provisioning; `Get-MgUser`/`Get-MgOrganization` fallbacks in `Auth.ps1`.
 3. **Prune the loader** to `Microsoft.Graph.Authentication` only — removes the entire "assembly version-skew" class.
 4. **Owned identity** — register the Spirhed multi-tenant app, add redirect URIs, right-size/split scopes, point `Connect-GateGraph` at `-ClientId`, publish admin-consent-once doc.
 5. **PIM step-up** — `insufficient_claims` → `WithClaims` → retry in `Invoke-GatePim`.
@@ -109,7 +113,7 @@ The review returned **needs-revision**; the substantive corrections, all folded 
 
 ### Still to verify / action items
 - **Signing eligibility** (#2): confirm Spirhed can enroll in Azure Artifact Signing as an EU organization before Phase 4; else budget OV+HSM.
-- **Scope inventory** (#4): produce the actual read-only vs write scope split from the current broad list in `Private/Auth.ps1`.
+- **Scope inventory** (#4): ✅ done — `Private/Auth.ps1` now splits the 27 scopes into `$ReadScopes` (18, read-only surface) and `$WriteScopes` (9, each mapped to its privileged operation), with `$RequiredGraphScopes = $ReadScopes + $WriteScopes`. The read-only app registration consents `$ReadScopes` only; the write-capable tool consents both. No runtime change yet (still one admin-consent to avoid incremental prompts).
 - **WAM Dec-2025 behavior**: re-verify against the exact bundled `Microsoft.Graph.Authentication` version.
 
 ## Key sources

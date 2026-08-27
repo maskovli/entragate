@@ -15,6 +15,21 @@
   ./Activate-EntraPimRoles.ps1
   ./Activate-EntraPimRoles.ps1 -Action ListActive
   ./Activate-EntraPimRoles.ps1 -Action Activate -Target Directory -Duration 2h -Justification "Change #1234"
+
+.NOTES
+  Name       : Activate-EntraPimRoles.ps1
+  Project    : EntraGate
+  Repository : https://github.com/maskovli/entragate
+  Author     : Marius A. Skovli
+  Created    : 2026-04-20
+  Modified   : 2026-08-25
+  Version    : 1.0.1
+  Requires   : PowerShell 7.2+, Microsoft.Graph SDK (Authentication, Identity.Governance, Users, Groups) 2.15.0+; Az.Accounts 2.13.0+ and Az.Resources 6.0.0+ (only for Azure Resources PIM)
+  License    : MIT (see LICENSE)
+
+  Optional Microsoft.PowerShell.ConsoleGuiTools 0.7.0+ enables the grid selector
+  (falls back to a numbered list otherwise). Graph scopes cover Directory roles
+  and PIM for Groups; Azure Resources scopes are obtained via the separate Az login.
 #>
 
 [CmdletBinding()]
@@ -76,9 +91,9 @@ function Ensure-Module {
 }
 
 function ConvertTo-IsoDuration {
-  <# Accepts: 90, 90m, 0.5h, 0,5h, 1h, 1h30m, 2h30m, 1d, 01:30:00, PT1H30M #>
+  <# Accepts: 90, 90m, 1h, 2h30m, 1d, 01:30:00, PT1H30M #>
   param([Parameter(Mandatory)][string]$Value)
-  $s = $Value.Trim().ToLower() -replace ',', '.'
+  $s = $Value.Trim().ToLower()
   if ([string]::IsNullOrWhiteSpace($s)) { return 'PT1H' }
   if ($s -match '^pt') { return $s.ToUpper() }
   if ($s -match '^\d{1,2}:\d{2}(:\d{2})?$') {
@@ -91,27 +106,14 @@ function ConvertTo-IsoDuration {
     return "PT$($parts -join '')"
   }
   $d=0;$h=0;$m=0
-  if ($s -match '(\d+)\s*d')                    { $d  = [int]$Matches[1] }
-  # decimal hours: "0.5h", "1.5h", "2.25h"
-  if ($s -match '(\d+\.\d+)\s*h') {
-    $frac = [double]$Matches[1]
-    $h    = [int][math]::Floor($frac)
-    $m   += [int][math]::Round(($frac - $h) * 60)
-  } elseif ($s -match '(\d+)\s*h') {
-    $h = [int]$Matches[1]
-  }
-  if ($s -match '(\d+)\s*m(?!in)') {
-    # only match plain 'm' for minutes (not part of something else)
-    $mMatch = [regex]::Match($s, '(\d+)\s*m')
-    if ($mMatch.Success) { $m += [int]$mMatch.Groups[1].Value }
-  }
+  if ($s -match '(\d+)\s*d') { $d = [int]$Matches[1] }
+  if ($s -match '(\d+)\s*h') { $h = [int]$Matches[1] }
+  if ($s -match '(\d+)\s*m') { $m = [int]$Matches[1] }
   if ($d -eq 0 -and $h -eq 0 -and $m -eq 0 -and $s -match '^\d+$') { $m = [int]$s }
   if ($d -eq 0 -and $h -eq 0 -and $m -eq 0) {
-    throw "Invalid duration '$Value'. Examples: 30m, 0.5h, 1h, 1h30m, 2h, 1d, 01:30:00, PT45M"
+    throw "Invalid duration '$Value'. Examples: 30m, 1h, 2h30m, 1d, 01:30:00, PT45M"
   }
   if ($d -gt 0) { return "P${d}D" }
-  # normalize overflow: 90m -> 1h30m
-  if ($m -ge 60) { $h += [int][math]::Floor($m / 60); $m = $m % 60 }
   $parts = @()
   if ($h -gt 0) { $parts += "${h}H" }
   if ($m -gt 0) { $parts += "${m}M" }
@@ -201,6 +203,17 @@ function Invoke-GraphLogin {
   Write-Host ("Signed in as: {0}" -f $ctx.Account) -ForegroundColor Green
 }
 
+function Get-SavedAzContextForUpn {
+  <# Returns a saved Az context matching the given UPN, or $null.
+     Match on Account.Id only — Tenant.Id reflects subscription tenant, which
+     can differ from the Entra tenant and cause false negatives. #>
+  param([Parameter(Mandatory)][string]$Upn)
+  if (-not (Get-Command Get-AzContext -ErrorAction SilentlyContinue)) { return $null }
+  return Get-AzContext -ListAvailable -ErrorAction SilentlyContinue |
+         Where-Object { $_.Account -and $_.Account.Id -ieq $Upn } |
+         Select-Object -First 1
+}
+
 function Connect-GraphSmart {
   param([string]$TenantId, [string]$Auth = 'Auto', [switch]$ForceLogin)
 
@@ -208,6 +221,7 @@ function Connect-GraphSmart {
   # in the same shell doesn't leak tenant display names between runs.
   $script:CachedTenantName = $null
   $script:AzConnected      = $false
+  $script:SkipAz           = $false
 
   Ensure-Module Microsoft.Graph.Authentication       -MinVersion '2.15.0' | Out-Null
   Ensure-Module Microsoft.Graph.Identity.Governance  -MinVersion '2.15.0' | Out-Null
@@ -236,10 +250,15 @@ function Connect-GraphSmart {
       }
       $tenantMismatch = $TenantId -and ($TenantId -ne $ctx.TenantId)
 
+      # Detect saved Az context for the same UPN — purely informational here.
+      $savedAz = Get-SavedAzContextForUpn -Upn $ctx.Account
+      $azStatus = if ($savedAz) { "reuse ready ($($savedAz.Account.Id))" } else { 'not connected (will ask before device code)' }
+
       Write-Host ""
       Write-Host "Existing Microsoft Graph session detected:" -ForegroundColor Cyan
       Write-Host ("  Account : {0}" -f $ctx.Account) -ForegroundColor White
       Write-Host ("  Tenant  : {0}" -f $ctx.TenantId) -ForegroundColor White
+      Write-Host ("  Azure   : {0}" -f $azStatus) -ForegroundColor White
       if ($missing.Count -gt 0) {
         Write-Host ("  Warning : Missing {0} required scope(s) -- a re-login may be needed." -f $missing.Count) -ForegroundColor Yellow
       }
@@ -249,13 +268,24 @@ function Connect-GraphSmart {
       Write-Host ""
       Write-Host "What do you want to do?" -ForegroundColor Cyan
       Write-Host "  [C] Continue with this session (default)"
+      Write-Host "  [D] Continue, Directory/Groups only (skip Azure Resources)"
       Write-Host "  [S] Switch account / sign in as someone else"
       Write-Host "  [Q] Quit"
-      $ans = Read-Host "Select [C/S/Q]"
+      $ans = Read-Host "Select [C/D/S/Q]"
 
       switch -Regex ($ans) {
         '^(q|Q)$' { throw "Aborted by user." }
         '^(s|S)$' { Invoke-GraphLogin -Method $Auth -TenantId $TenantId; return }
+        '^(d|D)$' {
+          $script:SkipAz = $true
+          if ($missing.Count -gt 0 -or $tenantMismatch) {
+            Write-Host "Re-authenticating to obtain required scopes / tenant..." -ForegroundColor Yellow
+            Invoke-GraphLogin -Method $Auth -TenantId $TenantId
+            return
+          }
+          Write-Host "Reusing existing session. Azure Resources will be skipped." -ForegroundColor Green
+          return
+        }
         default {
           if ($missing.Count -gt 0 -or $tenantMismatch) {
             Write-Host "Re-authenticating to obtain required scopes / tenant..." -ForegroundColor Yellow
@@ -274,18 +304,21 @@ function Connect-GraphSmart {
 }
 
 function Ensure-AzConnected {
-  <# Lazy connect to Azure. Called only when we actually need to query/modify
-     Azure Resources PIM. Skips if already connected to the correct identity. #>
+  <# Lazy connect to Azure. Returns $true if connected, $false if user skipped.
+     Called only when we actually need to query/modify Azure Resources PIM. #>
   param([string]$TenantId)
-  if ($script:AzConnected) { return }
-  Connect-AzureSmart -TenantId $TenantId
-  $script:AzConnected = $true
+  if ($script:SkipAz)     { return $false }
+  if ($script:AzConnected) { return $true  }
+  $connected = Connect-AzureSmart -TenantId $TenantId
+  $script:AzConnected = $connected
+  return $connected
 }
 
 function Connect-AzureSmart {
   <# Ensures Az session matches the current Graph session (same UPN + tenant).
-     If an existing Az session belongs to a different account/tenant, it is
-     disconnected and re-authenticated against the Graph identity. #>
+     Silently reuses a saved Az context if one exists; otherwise asks the user
+     before triggering device code auth. Returns $true on success, $false if
+     user declined. #>
   param([string]$TenantId)
 
   Ensure-Module Az.Accounts  -MinVersion '2.13.0' | Out-Null
@@ -299,48 +332,45 @@ function Connect-AzureSmart {
   $expectedUpn      = $graphCtx.Account
   $expectedTenantId = if ($TenantId) { $TenantId } else { $graphCtx.TenantId }
 
+  # Fast path: saved context exists — reuse silently.
+  $matchCtx = Get-SavedAzContextForUpn -Upn $expectedUpn
+  if ($matchCtx) {
+    Select-AzContext -InputObject $matchCtx -ErrorAction Stop | Out-Null
+    Write-Cyber "Az context reused: $($matchCtx.Account.Id)" 'AUTH' 'Green'
+    return $true
+  }
+
+  # No saved context — ask the user before triggering interactive device code.
+  Write-Host ""
+  Write-Cyber "Azure Resources requires a separate Azure sign-in." 'AUTH' 'Yellow'
+  Write-Host "  [Y] Sign in now (device code)  [N] Skip Azure Resources for this session" -ForegroundColor Cyan
+  $ans = Read-Host "Select [Y/N]"
+  if ($ans -notmatch '^(y|Y|j|J)$') {
+    $script:SkipAz = $true
+    Write-Cyber "Skipping Azure Resources for this session." 'INFO' 'DarkGray'
+    return $false
+  }
+
+  # Clear any mismatched active context before connecting fresh.
   $azCtx = Get-AzContext -ErrorAction SilentlyContinue
-  if ($azCtx -and $azCtx.Account) {
-    $upnMatch    = ($azCtx.Account.Id -ieq $expectedUpn)
-    $tenantMatch = ($azCtx.Tenant.Id  -ieq $expectedTenantId)
-
-    if ($upnMatch -and $tenantMatch) {
-      Write-Cyber "Az session matches Graph identity: $($azCtx.Account.Id)" 'AUTH' 'Green'
-      return
-    }
-
-    Write-Cyber "Az session mismatch detected — refusing to reuse." 'WARN' 'Yellow'
-    Write-Host  "  Graph identity : $expectedUpn  (tenant $expectedTenantId)" -ForegroundColor DarkGray
-    Write-Host  "  Az    identity : $($azCtx.Account.Id)  (tenant $($azCtx.Tenant.Id))" -ForegroundColor DarkGray
-    Write-Host  "  Note: Graph and Azure use separate token caches. A one-time" -ForegroundColor DarkGray
-    Write-Host  "        Az re-login is required. Future runs will be silent." -ForegroundColor DarkGray
-
-    # Wipe ALL Az contexts so nothing leaks between tenants
-    try { Disconnect-AzAccount -ErrorAction SilentlyContinue | Out-Null } catch {}
+  if ($azCtx -and $azCtx.Account -and $azCtx.Account.Id -ine $expectedUpn) {
+    Write-Cyber "Active Az context belongs to a different identity — clearing." 'WARN' 'Yellow'
     try { Clear-AzContext -Scope Process -Force -ErrorAction SilentlyContinue | Out-Null } catch {}
-    try { Clear-AzContext -Scope CurrentUser -Force -ErrorAction SilentlyContinue | Out-Null } catch {}
   }
 
   Write-Cyber "Connecting to Azure as $expectedUpn (tenant $expectedTenantId)..." 'AUTH' 'Yellow'
-  $azArgs = @{
-    Tenant                  = $expectedTenantId
-    AccountId               = $expectedUpn      # hints which account to use, blocks silent token reuse
-    UseDeviceAuthentication = $true
-  }
-  Connect-AzAccount @azArgs | Out-Null
+  # Omit -AccountId: on macOS it triggers an extra MSAL "Please select the account"
+  # prompt even with -UseDeviceAuthentication. Identity is verified below.
+  Connect-AzAccount -Tenant $expectedTenantId `
+                    -UseDeviceAuthentication -WarningAction SilentlyContinue | Out-Null
 
-  # Post-login verification — fail loud if Azure handed us a different identity
   $newCtx = Get-AzContext -ErrorAction SilentlyContinue
-  if (-not $newCtx -or -not $newCtx.Account) {
-    throw "Azure login did not produce a context."
-  }
+  if (-not $newCtx -or -not $newCtx.Account) { throw "Azure login did not produce a context." }
   if ($newCtx.Account.Id -ine $expectedUpn) {
-    throw "Azure login returned wrong identity: got '$($newCtx.Account.Id)', expected '$expectedUpn'. Aborting."
+    throw "Azure login returned wrong identity: got '$($newCtx.Account.Id)', expected '$expectedUpn'."
   }
-  if ($newCtx.Tenant.Id -ine $expectedTenantId) {
-    throw "Azure login returned wrong tenant: got '$($newCtx.Tenant.Id)', expected '$expectedTenantId'. Aborting."
-  }
-  Write-Cyber "Az session OK: $($newCtx.Account.Id) @ $($newCtx.Tenant.Id)" 'OK' 'Green'
+  Write-Cyber "Az session OK: $($newCtx.Account.Id)" 'OK' 'Green'
+  return $true
 }
 
 function Get-MyUserId {
@@ -690,7 +720,7 @@ function Get-AzScopesToScan {
 }
 
 function Get-AzEligibleRows {
-  Ensure-AzConnected -TenantId $TenantId
+  if (-not (Ensure-AzConnected -TenantId $TenantId)) { return @() }
   $meId = Get-MyUserId
   $rows = @()
   foreach ($scope in (Get-AzScopesToScan)) {
@@ -721,7 +751,7 @@ function Get-AzEligibleRows {
 }
 
 function Get-AzActiveRows {
-  Ensure-AzConnected -TenantId $TenantId
+  if (-not (Ensure-AzConnected -TenantId $TenantId)) { return @() }
   $meId = Get-MyUserId
   $rows = @()
   foreach ($scope in (Get-AzScopesToScan)) {
@@ -773,7 +803,7 @@ function Activate-AzureItem {
     $params.LinkedRoleEligibilityScheduleId = $Item.Az_LinkedRoleEligibilityScheduleId
   }
   if ($TicketSystem -or $TicketNumber) {
-    $params.TicketSystem = ($TicketSystem ?? 'N/A')
+    $params.TicketSystem = ($TicketSystem ? $TicketSystem : 'N/A')
     $params.TicketNumber = $TicketNumber
   }
 
@@ -820,7 +850,7 @@ function Build-CombinedEligible {
     $list += [pscustomobject]@{ Category=''; Name='Groups (PIM for Groups)'; Scope=''; ActiveNow=$false; IsSeparator=$true }
     try { $list += Get-GroupEligibleRows } catch { Write-Warning "Could not fetch Group eligibilities: $($_.Exception.Message)" }
   }
-  if ($IncAz) {
+  if ($IncAz -and -not $script:SkipAz) {
     $list += [pscustomobject]@{ Category=''; Name='Azure Resources'; Scope=''; ActiveNow=$false; IsSeparator=$true }
     try { $list += Get-AzEligibleRows } catch { Write-Warning "Could not fetch Azure eligibilities: $($_.Exception.Message)" }
   }
@@ -838,7 +868,7 @@ function Build-CombinedActive {
     $list += [pscustomobject]@{ Category=''; Name='Groups (active)'; Scope=''; ActiveNow=$false; IsSeparator=$true }
     try { $list += Get-GroupActiveRows } catch { Write-Warning "Could not fetch Group assignments: $($_.Exception.Message)" }
   }
-  if ($IncAz) {
+  if ($IncAz -and -not $script:SkipAz) {
     $list += [pscustomobject]@{ Category=''; Name='Azure Resources (active)'; Scope=''; ActiveNow=$false; IsSeparator=$true }
     try { $list += Get-AzActiveRows } catch { Write-Warning "Could not fetch Azure assignments: $($_.Exception.Message)" }
   }
@@ -869,9 +899,12 @@ function Activate-DirectoryItem {
       expiration    = @{ type = 'AfterDuration'; duration = $Iso }
     }
   }
-  if ($Item.Dir_EligibilitySchedId) { $body.activatedUsing = $Item.Dir_EligibilitySchedId }
+  # targetScheduleId, NOT activatedUsing: activatedUsing is a read-only navigation property.
+  # The SDK cmdlet below silently dropped it, but raw-REST ports send it verbatim and Graph
+  # then rejects the whole request ("Property activatedUsing ... does not match schema").
+  if ($Item.Dir_EligibilitySchedId) { $body.targetScheduleId = $Item.Dir_EligibilitySchedId }
   if ($TicketSystem -or $TicketNumber) {
-    $body.ticketInfo = @{ ticketSystem = ($TicketSystem ?? 'N/A'); ticketNumber = $TicketNumber }
+    $body.ticketInfo = @{ ticketSystem = ($TicketSystem ? $TicketSystem : 'N/A'); ticketNumber = $TicketNumber }
   }
 
   $req = New-MgRoleManagementDirectoryRoleAssignmentScheduleRequest -BodyParameter $body -ErrorAction Stop
@@ -921,7 +954,7 @@ function Activate-GroupItem {
     }
   }
   if ($TicketSystem -or $TicketNumber) {
-    $body.ticketInfo = @{ ticketSystem = ($TicketSystem ?? 'N/A'); ticketNumber = $TicketNumber }
+    $body.ticketInfo = @{ ticketSystem = ($TicketSystem ? $TicketSystem : 'N/A'); ticketNumber = $TicketNumber }
   }
 
   $req = New-MgIdentityGovernancePrivilegedAccessGroupAssignmentScheduleRequest -BodyParameter $body -ErrorAction Stop
@@ -1024,12 +1057,8 @@ try {
       }
       if (-not $picked -or $picked.Count -eq 0) { Write-Host "Nothing selected."; break }
 
-      $rawDur = if ($Duration) {
-        $Duration
-      } else {
-        $ans = Read-Host "Enter duration (e.g. 30m, 1h, 1h30m, 2h) [default 1h]"
-        if ([string]::IsNullOrWhiteSpace($ans)) { '1h' } else { $ans }
-      }
+      $rawDur = if ($Duration) { $Duration } else { Read-Host "Duration (e.g. 30m, 1h, 2h30m, 4h) [Enter = 1h]" }
+      if ([string]::IsNullOrWhiteSpace($rawDur)) { $rawDur = '1h' }
       $iso = ConvertTo-IsoDuration $rawDur
 
       if (-not $Justification) { $Justification = Read-Host "Enter justification" }

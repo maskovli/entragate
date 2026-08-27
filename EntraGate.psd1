@@ -9,29 +9,34 @@
 
   PowerShellVersion = '7.2'
 
-  RequiredModules   = @(
-    @{ ModuleName = 'Microsoft.Graph.Authentication';        ModuleVersion = '2.15.0' }
-    @{ ModuleName = 'Microsoft.Graph.Identity.Governance';   ModuleVersion = '2.15.0' }
-    @{ ModuleName = 'Microsoft.Graph.Users';                 ModuleVersion = '2.15.0' }
-    @{ ModuleName = 'Microsoft.Graph.Groups';                ModuleVersion = '2.15.0' }
-  )
+  # NOTE: The Microsoft.Graph dependencies are intentionally NOT listed under
+  # RequiredModules. Graph workload modules pin Microsoft.Graph.Authentication
+  # to an exact version, so a minimum-version constraint here resolves
+  # Authentication to the newest installed copy and any older workload module
+  # then fails with "Assembly with same name is already loaded".
+  # EntraGate.psm1 instead resolves the highest version installed for ALL of
+  # these and imports each with -RequiredVersion (minimum 2.15.0):
+  #   Microsoft.Graph.Authentication, Microsoft.Graph.Identity.Governance,
+  #   Microsoft.Graph.Users, Microsoft.Graph.Users.Actions, Microsoft.Graph.Groups
 
   FunctionsToExport = @(
     'Start-EntraGate'
     'Invoke-GatePim'
     'Invoke-GateAccessReview'
+    'Invoke-GateBreakGlass'
     'Copy-GateUser'
-    # Future:
-    # 'Invoke-GateGuestLifecycle'
-    # 'Invoke-GateRiskyUsers'
-    # 'Invoke-GateExpiringSecrets'
-    # 'Invoke-GateConditionalAccess'
-    # 'Invoke-GateLicenseOverview'
+    'New-GateUser'
+    'Invoke-GateConditionalAccess'
+    'Invoke-GateGuestLifecycle'
+    'Invoke-GateRiskyUsers'
+    'Invoke-GateExpiringSecrets'
+    'Invoke-GateLicenseOverview'
+    'Update-EntraGate'
   )
 
   CmdletsToExport   = @()
   VariablesToExport  = @()
-  AliasesToExport    = @('gate')
+  AliasesToExport    = @('gate', 'entragate')
 
   PrivateData = @{
     PSData = @{
@@ -39,7 +44,7 @@
       LicenseUri   = 'https://github.com/maskovli/entragate/blob/main/LICENSE'
       ProjectUri   = 'https://github.com/maskovli/entragate'
       IconUri      = ''
-      ReleaseNotes = 'Initial release — PIM Activation + Access Reviews.'
+      ReleaseNotes = 'PIM activation (Directory, Groups, Azure Resources) and Copy-GateUser. Access Reviews in progress.'
     }
   }
 }

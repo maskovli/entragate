@@ -1,0 +1,13 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "pulse",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["pulse/server/server.mjs"],
+      "env": { "PULSE_API_KEY": "dev-key", "PORT": "8787" },
+      "port": 8787,
+      "autoPort": false
+    }
+  ]
+}

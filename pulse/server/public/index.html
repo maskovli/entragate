@@ -129,6 +129,54 @@
   .prow:last-child { border-bottom: none; }
   .prow .pv { font-weight: 600; }
   .prow.good .pv { color: var(--green); } .prow.warning .pv { color: var(--amber); } .prow.critical .pv { color: var(--red); }
+  /* executive overview */
+  .disrupt { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  .disrupt .dhead { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+  .disrupt .dhead .t { font-size: 12px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
+  .sevcount { font-size: 11.5px; font-weight: 700; padding: 2px 9px; border-radius: 999px; }
+  .sevcount.sev0 { background: #4d1a17; color: #ff8d85; }
+  .sevcount.sev1 { background: #4d3a17; color: #e8bd6f; }
+  .sevcount.clear { background: #1d3b24; color: #6fd388; }
+  .drow { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--border); }
+  .drow:last-child { border-bottom: none; }
+  .drow.clickable { cursor: pointer; }
+  .drow.clickable:hover { background: var(--panel2); }
+  .sevtag { font-size: 10.5px; font-weight: 800; letter-spacing: .04em; padding: 2px 8px; border-radius: 5px; flex-shrink: 0; }
+  .sevtag.sev0 { background: var(--red); color: #1a0f0e; }
+  .sevtag.sev1 { background: var(--amber); color: #1a140a; }
+  .drow .dt { font-size: 13.5px; }
+  .drow .dd { color: var(--muted); font-size: 12px; }
+  .disrupt .calm { padding: 16px; color: var(--green); font-size: 13.5px; }
+  .posture-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+  .pcard { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px; border-top: 3px solid var(--faint); }
+  .pcard.clickable { cursor: pointer; }
+  .pcard.clickable:hover { background: var(--panel2); }
+  .pcard.green { border-top-color: var(--green); } .pcard.amber { border-top-color: var(--amber); } .pcard.red { border-top-color: var(--red); }
+  .pcard .ptop { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .pcard .plabel { font-size: 14px; font-weight: 600; }
+  .pcard .pstate { display: flex; align-items: center; gap: 8px; margin-top: 11px; }
+  .pcard .pdot { width: 11px; height: 11px; border-radius: 50%; background: var(--faint); }
+  .pcard.green .pdot { background: var(--green); } .pcard.amber .pdot { background: var(--amber); } .pcard.red .pdot { background: var(--red); }
+  .pcard .pstatetxt { font-size: 13px; font-weight: 600; color: var(--faint); }
+  .pcard.green .pstatetxt { color: var(--green); } .pcard.amber .pstatetxt { color: var(--amber); } .pcard.red .pstatetxt { color: var(--red); }
+  .pcard .phead { color: var(--muted); font-size: 12.5px; margin-top: 8px; min-height: 18px; }
+  .pdir { font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+  .pdir.improving { color: var(--green); } .pdir.drifting { color: var(--red); } .pdir.flat { color: var(--muted); } .pdir.new { color: var(--faint); }
+  .pdrill { font-size: 11px; color: var(--faint); margin-top: 11px; }
+  .cov-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; }
+  .cov { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px; border-left: 3px solid var(--faint); }
+  .cov.green { border-left-color: var(--green); } .cov.amber { border-left-color: var(--amber); } .cov.red { border-left-color: var(--red); }
+  .cov .cl { font-size: 12px; color: var(--muted); }
+  .cov .cv { font-size: 26px; font-weight: 700; margin-top: 4px; }
+  .cov.unknown .cv { color: var(--faint); font-size: 20px; }
+  .cov .ctrack { height: 8px; background: var(--panel2); border-radius: 5px; overflow: hidden; margin-top: 11px; }
+  .cov .ctrack > div { height: 100%; border-radius: 5px; background: var(--faint); }
+  .cov.green .ctrack > div { background: var(--green); } .cov.amber .ctrack > div { background: var(--amber); } .cov.red .ctrack > div { background: var(--red); }
+  .changed .crow { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+  .changed .crow:last-child { border-bottom: none; }
+  .changed .cdelta { font-weight: 700; font-variant-numeric: tabular-nums; min-width: 46px; }
+  .changed .cdelta.improving { color: var(--green); } .changed .cdelta.drifting { color: var(--red); }
+  .changed .cnote { color: var(--faint); font-size: 13px; padding: 6px 0; }
 </style>
 </head>
 <body>
@@ -140,13 +188,38 @@
   <div class="conn" id="conn"><span class="dot"></span><span id="connText">Connecting</span></div>
 </header>
 <nav id="nav">
-  <button data-tab="identity" class="active"><span class="key">1</span>Identity</button>
+  <button data-tab="overview" class="active"><span class="key">0</span>Overview</button>
+  <button data-tab="identity"><span class="key">1</span>Identity</button>
   <button data-tab="endpoint"><span class="key">2</span>Endpoint</button>
   <button data-tab="xdr"><span class="key">3</span>XDR</button>
   <button data-tab="governance"><span class="key">4</span>Governance</button>
 </nav>
 <main>
-  <div class="tab active" id="tab-identity">
+  <div class="tab active" id="tab-overview">
+    <section>
+      <div class="sechead">
+        <h2>Disruption Watch</h2>
+        <a class="action" href="entragate://pim" title="Launches EntraGate PIM activation in a terminal on this workstation. Requires the one-time entragate:// handler (see pulse/launcher).">Activate PIM roles ↗</a>
+      </div>
+      <div class="disrupt" id="ov-disrupt"></div>
+    </section>
+    <section>
+      <h2>Domain posture</h2>
+      <div class="posture-grid" id="ov-posture"></div>
+    </section>
+    <div class="two-col">
+      <section>
+        <h2>Coverage &amp; compliance</h2>
+        <div class="cov-grid" id="ov-coverage"></div>
+      </section>
+      <section>
+        <h2 id="ov-changed-head">What changed</h2>
+        <div class="card changed" id="ov-changed"></div>
+      </section>
+    </div>
+  </div>
+
+  <div class="tab" id="tab-identity">
     <section>
       <div class="sechead">
         <h2>Identity metrics</h2>
@@ -216,8 +289,73 @@
   const TYPETAG = { breakglass: 'BREAK-GLASS', pim: 'PIM', ca: 'COND. ACCESS', compliance: 'COMPLIANCE', autopilot: 'AUTOPILOT', risk: 'RISK', alert: 'ALERT', consent: 'CONSENT', appcred: 'APP CRED', aiconnector: 'AI CONNECTOR' };
   const DOMAIN_OF = { breakglass: 'identity', pim: 'identity', ca: 'identity', risk: 'identity', compliance: 'endpoint', autopilot: 'endpoint', alert: 'xdr', consent: 'governance', appcred: 'governance', aiconnector: 'governance' };
 
-  let active = 'identity';
+  let active = 'overview';
   let latest = null;
+
+  // --- executive overview ---
+  const RAG_TXT = { green: 'Healthy', amber: 'Attention', red: 'Action needed', unknown: 'No data' };
+  const DIR_TXT = { improving: '↗ improving', drifting: '↘ drifting', flat: '→ stable', new: 'new' };
+  const DOMAIN_TAB = { identity: 'identity', endpoint: 'endpoint', xdr: 'xdr', governance: 'governance', certificates: 'endpoint', serviceHealth: null };
+
+  function renderDisruption(exec) {
+    const w = exec?.disruptionWatch ?? [];
+    const c = exec?.disruptionCounts ?? { sev0: 0, sev1: 0 };
+    const badges = (c.sev0 ? `<span class="sevcount sev0">${c.sev0} Sev0</span>` : '')
+      + (c.sev1 ? `<span class="sevcount sev1">${c.sev1} Sev1</span>` : '')
+      + (!c.sev0 && !c.sev1 ? '<span class="sevcount clear">All clear</span>' : '');
+    const head = `<div class="dhead"><span class="t">Sev0 / Sev1 signals</span>${badges}</div>`;
+    const body = w.length ? w.map((d) => {
+      const tab = DOMAIN_TAB[d.domain] ?? null;
+      return `<div class="drow${tab ? ' clickable' : ''}"${tab ? ` data-tab="${esc(tab)}"` : ''}>
+        <span class="sevtag sev${d.sev}">SEV${d.sev}</span>
+        <div><div class="dt">${esc(d.title)}</div>${d.detail ? `<div class="dd">${esc(d.detail)}</div>` : ''}</div>
+        ${d.asOf ? `<div class="when">${hms(d.asOf)}</div>` : ''}
+      </div>`;
+    }).join('') : '<div class="calm">No Sev0/Sev1 disruption signals. Lower-severity items roll up into the posture cards below.</div>';
+    $('ov-disrupt').innerHTML = head + body;
+  }
+
+  function renderDomainPosture(exec) {
+    const cards = exec?.domains ?? [];
+    $('ov-posture').innerHTML = cards.length ? cards.map((d) => {
+      const clickable = !!d.drilldownTab;
+      return `<div class="pcard ${esc(d.rag)}${clickable ? ' clickable' : ''}"${clickable ? ` data-tab="${esc(d.drilldownTab)}"` : ''}>
+        <div class="ptop"><span class="plabel">${esc(d.label)}</span><span class="pdir ${esc(d.direction)}">${DIR_TXT[d.direction] ?? ''}</span></div>
+        <div class="pstate"><span class="pdot"></span><span class="pstatetxt">${RAG_TXT[d.rag] ?? esc(d.rag)}</span></div>
+        <div class="phead">${esc(d.headline)}</div>
+        <div class="pdrill">${clickable ? 'View ' + esc(d.label) + ' detail →' : 'No drilldown yet'}</div>
+      </div>`;
+    }).join('') : '<div class="empty">No posture data yet — run the collector.</div>';
+  }
+
+  function renderCoverage(exec) {
+    const c = exec?.coverage;
+    $('ov-coverage').innerHTML = ['compliance', 'mfa', 'secureScore'].map((k) => {
+      const m = c?.[k]; if (!m) return '';
+      const known = m.value !== null && m.value !== undefined;
+      const rag = known ? m.rag : 'unknown';
+      const w = known ? Math.max(0, Math.min(100, Number(m.value))) : 0;
+      return `<div class="cov ${esc(rag)}">
+        <div class="cl">${esc(m.label)}</div>
+        <div class="cv">${known ? esc(m.value) + esc(m.unit || '') : 'unknown'}</div>
+        ${known ? `<div class="ctrack"><div style="width:${w}%"></div></div>` : ''}
+      </div>`;
+    }).join('');
+  }
+
+  function renderChanged(exec) {
+    const wc = exec?.whatChanged;
+    const head = $('ov-changed-head');
+    if (head) head.textContent = exec?.trendWindowHours ? `What changed` : 'What changed';
+    const el = $('ov-changed');
+    if (!wc || wc.baseline) { el.innerHTML = `<div class="cnote">${esc(wc?.note || 'No prior reading yet.')}</div>`; return; }
+    if (!wc.items.length) { el.innerHTML = '<div class="cnote">No material change since the last reading.</div>'; return; }
+    el.innerHTML = wc.items.map((i) => `
+      <div class="crow">
+        <span class="cdelta ${esc(i.direction)}">${esc(i.delta)}${esc(i.unit || '')}</span>
+        <span>${esc(i.label)}: ${esc(i.from)}${esc(i.unit || '')} → ${esc(i.to)}${esc(i.unit || '')}</span>
+      </div>`).join('');
+  }
 
   if (typeof WORLD_PATH === 'string') $('land').setAttribute('d', WORLD_PATH);
   const px = (lon) => ((lon + 180) / 360) * 1000;
@@ -335,6 +473,10 @@
   function render(state) {
     latest = state;
     $('lastUpdate').textContent = state.lastUpdate ? 'Last update: ' + hms(state.lastUpdate) : 'Waiting for data…';
+    renderDisruption(state.exec);
+    renderDomainPosture(state.exec);
+    renderCoverage(state.exec);
+    renderChanged(state.exec);
     renderMetrics('identity-metrics', state.identity);
     renderMap(state.identity);
     renderFeed('identity-feed', 'identity', state.events);
@@ -357,8 +499,14 @@
     document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.id === 'tab-' + tab));
   }
   $('nav').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) selectTab(b.dataset.tab); });
+  // Posture cards and Sev0/Sev1 rows drill down to the operator tab that justifies them.
+  $('tab-overview').addEventListener('click', (e) => {
+    const el = e.target.closest('[data-tab]');
+    if (el && el.dataset.tab) selectTab(el.dataset.tab);
+  });
   document.addEventListener('keydown', (e) => {
     if (e.target.tagName === 'INPUT') return;
+    if (e.key === '0') selectTab('overview');
     if (e.key === '1') selectTab('identity');
     if (e.key === '2') selectTab('endpoint');
     if (e.key === '3') selectTab('xdr');

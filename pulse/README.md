@@ -5,17 +5,34 @@
 Live security dashboard for Microsoft Entra ID, Intune, and Defender XDR, following
 the same pattern as the Azure Local Monitor: a collector polls Microsoft Graph and
 pushes normalized state to a small web app that renders it in real time and alerts
-to Teams. The dashboard has three fast-switchable tabs (keys `1` / `2` / `3`).
+to Teams. The dashboard opens on an executive **Overview** (key `0`) and drills down
+into operator tabs — Identity, Endpoint, XDR, Governance (keys `1`–`4`). State is
+persisted to a durable file store, so it survives a server restart.
 
 ```
 ┌──────────────────┐   POST /api/ingest    ┌─────────────────┐   SSE   ┌──────────┐
 │ Watch-EntraPulse │ ────────────────────> │ pulse server    │ ──────> │ Browser  │
-│ (PowerShell,     │                       │ (Node, no deps, │         │ 3 tabs   │
-│  Microsoft Graph)│ ──> Teams webhook     │  Container App) │         └──────────┘
-└──────────────────┘     (critical only)   └─────────────────┘
+│ (PowerShell,     │                       │ (Node, no deps, │         │ Overview │
+│  Microsoft Graph)│ ──> Teams webhook     │  durable store) │         │ + tabs   │
+└──────────────────┘     (critical only)   └─────────────────┘         └──────────┘
 ```
 
 ## Tabs and signals
+
+### Overview (executive landing)
+
+The default surface for IT/OT leadership — a projection over the same signal store,
+no extra Graph calls. **Domain posture** RAG cards (Identity, Endpoint, XDR,
+Governance, Service Health, Certificates) each roll up the worst severity the
+collector already classified and drill down to the tab that justifies them.
+**Disruption Watch** surfaces only Sev0/Sev1 signals (break-glass sign-in, expired/
+expiring certs, active incidents, noncompliant spikes). **Coverage & compliance**
+and **What changed** summarise posture and period-over-period deltas. A missing
+section degrades its card to *unknown* — never a faked *healthy*.
+
+> The RAG roll-up and Sev mapping here are mechanical interim rules; the final
+> posture/trend spec is owned by the Design thread (RIDGE-DESIGN.md §7). The
+> authoritative Sev tier moves to the collector with the canonical-envelope work.
 
 ### Identity
 | Tile / view | Graph source (verified) | Notes |
@@ -144,7 +161,9 @@ XDR exposure tiles and the Windows Update / Secure Boot endpoint tiles.
 
 - Autopilot progress (% and phase) is a heuristic from phase durations — Autopilot
   does not expose per-step detail like Azure Local's 24-step model.
-- Dashboard state is in-memory: a restart clears it until the next collector cycle.
+- Dashboard state is persisted to a durable JSON file (`PULSE_STATE_DIR`, default
+  `pulse/server/.data/`), so Disruption Watch, history and last-known posture survive
+  a restart. The store technology (file/SQLite/Azure Files) is an open design choice.
 - Compliance drift is diffed between cycles, so the first cycle after a collector
   restart establishes a baseline and reports nothing.
 - Sign-in `geoCoordinates` are frequently null (VPN, trusted/named locations, service

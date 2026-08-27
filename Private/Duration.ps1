@@ -1,52 +1,64 @@
 # ── Private/Duration.ps1 · ISO 8601 duration helpers ──
 
 function ConvertTo-IsoDuration {
-  <# .SYNOPSIS  Convert human-friendly duration to ISO 8601. Supports: 90, 90m, 0.5h, 0,5h, 1h, 2h30m, 1d, 01:30:00, PT1H30M #>
+  <# .SYNOPSIS  Convert a human-friendly duration to ISO 8601.
+     Supports: 90, 90m, 0.5h, 0,5h, 1h, 2h30m, 1d, 1d12h, 01:30:00, PT1H30M.
+     Rejects negative, ambiguous (e.g. '2h30'), and malformed input with a clear error
+     rather than silently truncating — durations gate privileged PIM activation. #>
   param([Parameter(Mandatory)][string]$Value)
   $s = $Value.Trim().ToLower() -replace ',', '.'
   if ([string]::IsNullOrWhiteSpace($s)) { return 'PT1H' }
-  if ($s -match '^pt') { return $s.ToUpper() }
-  if ($s -match '^\d{1,2}:\d{2}(:\d{2})?$') {
+  if ($s -match '-') { throw "Invalid duration '$Value': negative values are not allowed." }
+
+  $d = 0; $h = 0; $m = 0
+
+  if ($s -match '^pt') {
+    # Pass-through ISO — validate it round-trips; reject bare/malformed 'PT'.
+    try { [System.Xml.XmlConvert]::ToTimeSpan($s.ToUpper()) | Out-Null }
+    catch { throw "Invalid ISO 8601 duration '$Value'." }
+    return $s.ToUpper()
+  }
+  elseif ($s -match '^\d{1,2}:\d{2}(:\d{2})?$') {
     $ts = [TimeSpan]::Parse($s)
-    if ($ts.Days -gt 0) { return "P$($ts.Days)D" }
-    $parts = @()
-    if ($ts.Hours   -gt 0) { $parts += "$($ts.Hours)H" }
-    if ($ts.Minutes -gt 0) { $parts += "$($ts.Minutes)M" }
-    if ($ts.Seconds -gt 0 -or $parts.Count -eq 0) { $parts += "$($ts.Seconds)S" }
-    return "PT$($parts -join '')"
+    $d = $ts.Days; $h = $ts.Hours; $m = $ts.Minutes
+    if ($ts.Seconds -gt 0) { $m += 1 }   # round stray seconds up to a whole minute
   }
-  $d=0;$h=0;$m=0
-  if ($s -match '(\d+)\s*d') { $d = [int]$Matches[1] }
-  if ($s -match '(\d+\.\d+)\s*h') {
-    $frac = [double]$Matches[1]
-    $h    = [int][math]::Floor($frac)
-    $m   += [int][math]::Round(($frac - $h) * 60)
-  } elseif ($s -match '(\d+)\s*h') {
-    $h = [int]$Matches[1]
+  elseif ($s -match '^\d+$') {
+    $m = [int]$s
   }
-  if ($s -match '(\d+)\s*m') {
-    $mMatch = [regex]::Match($s, '(\d+)\s*m')
-    if ($mMatch.Success) { $m += [int]$mMatch.Groups[1].Value }
+  elseif ($s -match '^(?:(\d+)\s*d\s*)?(?:(\d+(?:\.\d+)?)\s*h\s*)?(?:(\d+)\s*m\s*)?$' -and $Matches[0].Trim() -ne '') {
+    if ($Matches[1]) { $d = [int]$Matches[1] }
+    if ($Matches[2]) {
+      $hRaw = [double]$Matches[2]
+      $h    = [int][math]::Floor($hRaw)
+      $m   += [int][math]::Round(($hRaw - $h) * 60)
+    }
+    if ($Matches[3]) { $m += [int]$Matches[3] }
   }
-  if ($d -eq 0 -and $h -eq 0 -and $m -eq 0 -and $s -match '^\d+$') { $m = [int]$s }
-  if ($d -eq 0 -and $h -eq 0 -and $m -eq 0) {
-    throw "Invalid duration '$Value'. Examples: 30m, 0.5h, 1h, 1h30m, 2h, 1d, 01:30:00"
+  else {
+    throw "Invalid duration '$Value'. Examples: 30m, 0.5h, 1h, 1h30m, 1d, 1d12h, 01:30:00"
   }
-  if ($d -gt 0) { return "P${d}D" }
+
   if ($m -ge 60) { $h += [int][math]::Floor($m / 60); $m = $m % 60 }
-  $parts = @()
-  if ($h -gt 0) { $parts += "${h}H" }
-  if ($m -gt 0) { $parts += "${m}M" }
-  return "PT$($parts -join '')"
+  $total = $d * 1440 + $h * 60 + $m
+  if ($total -le 0) { throw "Invalid duration '$Value': resolves to zero." }
+
+  # Emit combined ISO 8601, preserving days AND time (e.g. 1d12h -> P1DT12H).
+  $iso = 'P'
+  if ($d -gt 0) { $iso += "${d}D" }
+  $t = ''
+  if ($h -gt 0) { $t += "${h}H" }
+  if ($m -gt 0) { $t += "${m}M" }
+  if ($t) { $iso += "T$t" }
+  return $iso
 }
 
 function Get-MinFromIso {
-  <# .SYNOPSIS  Convert ISO duration to minutes (approximate). #>
+  <# .SYNOPSIS  Convert an ISO 8601 duration to whole minutes. Returns 0 on empty/unparseable input.
+     Handles day+time forms (P1DT12H) and seconds (PT45S) via XmlConvert; weeks (P1W) special-cased. #>
   param([string]$Iso)
-  if (-not $Iso) { return 0 }
-  if ($Iso -match '^P(\d+)D$') { return [int]$Matches[1] * 24 * 60 }
-  $h = 0; $m = 0
-  if ($Iso -match 'PT(\d+)H')      { $h = [int]$Matches[1] }
-  if ($Iso -match 'PT\d*H?(\d+)M') { $m = [int]$Matches[1] }
-  return ($h * 60 + $m)
+  if ([string]::IsNullOrWhiteSpace($Iso)) { return 0 }
+  if ($Iso -match '^P(\d+)W$') { return [int]$Matches[1] * 7 * 24 * 60 }  # XmlConvert has no weeks
+  try { return [int][math]::Round([System.Xml.XmlConvert]::ToTimeSpan($Iso).TotalMinutes) }
+  catch { return 0 }
 }
