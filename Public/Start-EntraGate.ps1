@@ -32,7 +32,7 @@ function Start-EntraGate {
 
   # ── Banner + Auth ──
   Clear-Host
-  Show-GateBanner
+  Show-GateHeader
   Connect-GateGraph -TenantId $TenantId -ForceLogin:$ForceLogin
 
   $ctx     = Get-MgContext
@@ -57,8 +57,7 @@ function Start-EntraGate {
 
   # ── Display dashboard ──
   Clear-Host
-  Show-GateBanner
-  Show-GateSessionBar -Account $ctx.Account -TenantName $tenant -TenantId $tidFull
+  Show-GateHeader -Account $ctx.Account -TenantName $tenant -TenantId $tidFull
 
   $c = "`e[38;5;51m"; $g = "`e[38;5;46m"; $y = "`e[38;5;226m"; $red = "`e[38;5;196m"; $d = "`e[38;5;240m"; $r = "`e[0m"
 
@@ -79,7 +78,7 @@ function Start-EntraGate {
       Write-Host "  ${d}· Access reviews: n/a${r}"
     } elseif ($dashboard.ReviewsPending -gt 0) {
       $daysLeft = if ($dashboard.ReviewsDeadline) { [math]::Max(0, [math]::Round(($dashboard.ReviewsDeadline - [datetime]::Now).TotalDays)) } else { '?' }
-      Write-Host "  ${y}⚠${r} $($dashboard.ReviewsPending) access reviews pending ${d}(due in $daysLeft days)${r}"
+      Write-Host "  ${y}⚠${r} $($dashboard.ReviewsPending) access reviews pending ${d}(due in $daysLeft days) · menu 2${r}"
     } else {
       Write-Host "  ${g}✓${r} No pending access reviews"
     }
@@ -87,9 +86,9 @@ function Start-EntraGate {
     if ($dashboard.BreakGlass) {
       $bg = $dashboard.BreakGlass
       if ($bg.Total -eq 0) {
-        Write-Host "  ${y}⚠${r} No break-glass accounts found"
+        Write-Host "  ${y}⚠${r} No break-glass accounts found ${d}· menu 3${r}"
       } elseif ($bg.Issues -gt 0 -or $bg.Total -lt 2) {
-        Write-Host "  ${red}⚠${r} Break-glass: $($bg.Issues) of $($bg.Total) need attention"
+        Write-Host "  ${red}⚠${r} Break-glass: $($bg.Issues) of $($bg.Total) need attention ${d}· menu 3${r}"
       } else {
         Write-Host "  ${g}✓${r} $($bg.Total) break-glass accounts healthy"
       }
@@ -101,7 +100,7 @@ function Start-EntraGate {
       Write-Host "  ${d}· Risky users: n/a (needs Entra P2 + IdentityRiskyUser.Read.All)${r}"
     } elseif ($dashboard.RiskyUsers.Total -gt 0) {
       $hi = $dashboard.RiskyUsers.High -gt 0 ? " ${d}($($dashboard.RiskyUsers.High) high)${r}" : ''
-      Write-Host "  ${red}⚠${r} $($dashboard.RiskyUsers.Total) users at risk$hi"
+      Write-Host "  ${red}⚠${r} $($dashboard.RiskyUsers.Total) users at risk$hi ${d}· menu 7${r}"
     } else {
       Write-Host "  ${g}✓${r} No users at risk"
     }
@@ -109,7 +108,7 @@ function Start-EntraGate {
     if ($null -eq $dashboard.Secrets) {
       Write-Host "  ${d}· App credentials: n/a${r}"
     } elseif (($dashboard.Secrets.Expired + $dashboard.Secrets.Expiring) -gt 0) {
-      Write-Host "  ${y}⚠${r} App credentials: $($dashboard.Secrets.Expired) expired, $($dashboard.Secrets.Expiring) expiring ${d}(≤$($dashboard.Secrets.WindowDays)d)${r}"
+      Write-Host "  ${y}⚠${r} App credentials: $($dashboard.Secrets.Expired) expired, $($dashboard.Secrets.Expiring) expiring ${d}(≤$($dashboard.Secrets.WindowDays)d) · menu 8${r}"
     } else {
       Write-Host "  ${g}✓${r} No app credentials expiring ${d}(≤$($dashboard.Secrets.WindowDays)d)${r}"
     }
@@ -131,10 +130,9 @@ function Start-EntraGate {
   }
 
   # ── Menu loop ──
-  Write-Host ""
-  Write-Host "${c}╠══════════════════════════════════════════════════════════════════╣${r}"
 
   $menuRunning = $true
+  $reloadRequested = $false
   while ($menuRunning) {
     Write-Host ""
     Write-Host "  ${c}Navigate to${r}" -ForegroundColor Cyan
@@ -203,10 +201,23 @@ function Start-EntraGate {
         Write-Host "    Tenant        : $tenant ($tidFull)"
         Write-Host "    Az Connected  : $($script:GateSession.AzConnected)"
         Write-Host ""
-        Write-Host "    [S] Switch account  [D] Disconnect  [B] Back" -ForegroundColor Cyan
+        Write-Host "    [S] Switch account  [R] Reload module  [D] Disconnect  [B] Back" -ForegroundColor Cyan
         $sAns = Read-Host "    Select"
         switch -Regex ($sAns) {
           '^[Ss]$' { Connect-GateGraph -TenantId $TenantId -ForceLogin; $ctx = Get-MgContext; $tenant = Get-GateTenantName }
+          '^[Rr]$' {
+            # A running pwsh keeps the module code it started with — edits on disk (the
+            # symlinked working tree) are invisible until re-import. Reload here so a code
+            # change never requires hunting for a new terminal.
+            Write-Cyber "Reloading EntraGate from disk..." 'INFO' 'Cyan'
+            try {
+              Import-Module EntraGate -Force -ErrorAction Stop
+              $reloadRequested = $true
+              $menuRunning = $false
+            } catch {
+              Write-Cyber "Reload failed: $($_.Exception.Message)" 'ERR' 'Red'
+            }
+          }
           '^[Dd]$' { Disconnect-MgGraph -ErrorAction SilentlyContinue | Out-Null; Write-Cyber "Disconnected." 'OK' 'Green'; $menuRunning = $false }
         }
       }
@@ -216,5 +227,18 @@ function Start-EntraGate {
   }
 
   Write-Host ""
+  if ($reloadRequested) {
+    # Module-qualified so the freshly imported module's entry point runs, not this
+    # (old) copy. ForceLogin is deliberately not forwarded — the reload should reuse
+    # the session silently, not trigger a new browser round-trip.
+    Write-Cyber "Module reloaded — restarting EntraGate." 'OK' 'Green'
+    $restart = @{}
+    if ($PSBoundParameters.ContainsKey('TenantId'))               { $restart.TenantId = $TenantId }
+    if ($PSBoundParameters.ContainsKey('NoDashboard'))            { $restart.NoDashboard = $NoDashboard }
+    if ($PSBoundParameters.ContainsKey('DashboardBudgetSeconds')) { $restart.DashboardBudgetSeconds = $DashboardBudgetSeconds }
+    EntraGate\Start-EntraGate @restart
+    return
+  }
+
   Write-Cyber "EntraGate session ended." 'INFO' 'DarkGray'
 }

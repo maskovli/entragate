@@ -18,31 +18,164 @@ function Show-GateBanner {
   ) | ForEach-Object { Write-Host $_ }
 }
 
-function Show-GateSessionBar {
-  <# .SYNOPSIS  Display account/tenant info bar. #>
-  param([string]$Account, [string]$TenantName, [string]$TenantId)
-  $c = "`e[38;5;51m"; $d = "`e[38;5;240m"; $r = "`e[0m"
-  $tidShort = if ($TenantId.Length -gt 12) { "$($TenantId.Substring(0,8))..." } else { $TenantId }
+function Get-GateVisibleLength {
+  <# .SYNOPSIS  Display width of a string — ANSI colour sequences are zero-width. #>
+  param([string]$Text)
+  if ([string]::IsNullOrEmpty($Text)) { return 0 }
+  return ($Text -replace "`e\[[0-9;]*m", '').Length
+}
 
-  # Pad on VISIBLE width only — the ANSI colour codes around the tenant id are zero-width,
-  # so counting the raw string (as this did) left the right border short by the length of
-  # the parentheses and separator. Both rows carry the same 52-column value field.
-  $field = 52
-  $rows  = @(
-    @{ Label = 'Account:'; Plain = $Account;                            Pretty = $Account }
-    @{ Label = 'Tenant :'; Plain = "$TenantName ($tidShort)";            Pretty = "$TenantName ${d}($tidShort)${r}" }
-  )
-
-  Write-Host "${c}╠══════════════════════════════════════════════════════════════════╣${r}"
-  foreach ($row in $rows) {
-    $plain = if ($row.Plain.Length -gt $field) { $row.Plain.Substring(0, $field) } else { $row.Plain }
-    $pad   = ' ' * [math]::Max(0, $field - $plain.Length)
-    # Re-truncating the pretty form is not worth it: values this long are already rare,
-    # and the plain form is what determines padding.
-    $value = if ($row.Plain.Length -gt $field) { $plain } else { $row.Pretty }
-    Write-Host "${c}║${r}  ${d}$($row.Label)${r}  $value$pad  ${c}║${r}"
+function Format-GateBoxCell {
+  <#
+  .SYNOPSIS  Pad (and, for plain text, truncate with …) to an exact VISIBLE width.
+  .DESCRIPTION
+    Padding must count visible characters, never raw length — ANSI colour codes are
+    zero-width, and counting them is exactly what once left the session bar's right
+    border seven columns adrift. Truncation is only safe on text without ANSI codes
+    (cutting inside an escape sequence corrupts the terminal), so coloured cells are
+    the caller's responsibility to keep short.
+  #>
+  param([string]$Text = '', [Parameter(Mandatory)][int]$Width)
+  $visible = Get-GateVisibleLength $Text
+  if ($visible -gt $Width) {
+    if ($Text -notmatch "`e\[") {
+      $Text    = $Text.Substring(0, [Math]::Max(0, $Width - 1)) + '…'
+      $visible = $Width
+    } else {
+      return $Text
+    }
   }
-  Write-Host "${c}╚══════════════════════════════════════════════════════════════════╝${r}"
+  return $Text + (' ' * ($Width - $visible))
+}
+
+function Get-GateWhatsNew {
+  <#
+  .SYNOPSIS  First bullets under [Unreleased] in CHANGELOG.md — the header's "What's new".
+  .DESCRIPTION
+    Best-effort: a missing or unparseable changelog (e.g. a -Copy install, which does not
+    ship it) just yields an empty list and the header drops the section. Markdown emphasis
+    is stripped; length is the renderer's problem (Format-GateBoxCell truncates).
+  #>
+  param([string]$Path, [int]$Max = 3)
+  try {
+    if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return @() }
+    $out = [System.Collections.Generic.List[string]]::new()
+    $in  = $false
+    foreach ($line in (Get-Content -LiteralPath $Path -ErrorAction Stop)) {
+      if ($line -match '^## \[Unreleased\]') { $in = $true; continue }
+      if ($in -and $line -match '^## ')      { break }
+      if ($in -and $line -match '^- (.+)$') {
+        $out.Add((($Matches[1] -replace '[`*]', '').Trim()))
+        if ($out.Count -ge $Max) { break }
+      }
+    }
+    return @($out)
+  } catch {
+    Write-Verbose "Get-GateWhatsNew: $($_.Exception.Message)"
+    return @()
+  }
+}
+
+function Show-GateHeader {
+  <#
+  .SYNOPSIS  Startup header: title in the border, session context left, tips + what's new right.
+  .DESCRIPTION
+    Layout borrowed from Claude Code's welcome box — the two-column form packs the
+    banner, session identity, install mode, keyboard tips and latest changes into the
+    same vertical space the old banner alone used. Narrow terminals (< 88 cols) fall
+    back to the plain banner plus two context lines.
+  #>
+  param(
+    [string]$Account,
+    [string]$TenantName,
+    [string]$TenantId,
+    [int]$Width = 0
+  )
+  $c = "`e[38;5;51m"; $g = "`e[38;5;46m"; $d = "`e[38;5;240m"; $r = "`e[0m"
+
+  $ver = [string]$MyInvocation.MyCommand.Module.Version
+  if ($Width -le 0) { try { $Width = [Console]::WindowWidth } catch { $Width = 100 } }
+  $Width = [Math]::Min($Width - 1, 104)
+
+  $tidShort = if ($TenantId -and $TenantId.Length -gt 12) { $TenantId.Substring(0, 8) + '…' } else { $TenantId }
+
+  # ── Narrow fallback ──
+  if ($Width -lt 88) {
+    Show-GateBanner
+    if ($Account) {
+      Write-Host "  ${d}Account:${r} $Account"
+      Write-Host "  ${d}Tenant :${r} $TenantName ${d}($tidShort)${r}"
+    }
+    return
+  }
+
+  $leftW  = 50
+  $rightW = $Width - $leftW - 7   # '│ ' + left + ' │ ' + right + ' │'
+
+  # Left column: banner art + identity
+  $left = [System.Collections.Generic.List[object]]::new()
+  $left.Add(@{ T = '' })
+  foreach ($row in @(
+    ' ██████╗  █████╗ ████████╗███████╗'
+    '██╔════╝ ██╔══██╗╚══██╔══╝██╔════╝'
+    '██║  ███╗███████║   ██║   █████╗  '
+    '██║   ██║██╔══██║   ██║   ██╔══╝  '
+    '╚██████╔╝██║  ██║   ██║   ███████╗'
+    ' ╚═════╝ ╚═╝  ╚═╝   ╚═╝   ╚══════╝'
+  )) { $left.Add(@{ T = "  $row"; C = $g }) }
+  $left.Add(@{ T = '' })
+  $left.Add(@{ T = '  Governance & Access Terminal for Entra'; C = $d })
+  $left.Add(@{ T = '' })
+  if ($Account) {
+    $install = try { Get-GateInstallInfo } catch { $null }
+    $left.Add(@{ T = "  Account : $Account" })
+    $left.Add(@{ T = "  Tenant  : $TenantName ($tidShort)" })
+    if ($install -and $install.Mode -ne 'NotInstalled') {
+      $src = if ($install.Repo) { " → $($install.Repo -replace [regex]::Escape($HOME), '~')" } else { '' }
+      $left.Add(@{ T = "  Install : $($install.Mode.ToLower())$src"; C = $d })
+    }
+  } else {
+    $left.Add(@{ T = '  Signing in — a browser opens only when the cached session cannot be reused.'; C = $d })
+  }
+
+  # Right column: tips + what's new
+  $right = [System.Collections.Generic.List[object]]::new()
+  $right.Add(@{ T = '' })
+  $right.Add(@{ T = 'Getting around'; C = $c })
+  $right.Add(@{ T = '1 PIM · 2 reviews · 3 break-glass · 9 auth' })
+  $right.Add(@{ T = 'gate -NoDashboard   skip the counters'; C = $d })
+  $right.Add(@{ T = '[R] in menu 9       reload code changes'; C = $d })
+  $right.Add(@{ T = 'Update-EntraGate    pull newest version'; C = $d })
+  $whatsNew = Get-GateWhatsNew -Path (Join-Path (Split-Path $PSScriptRoot -Parent) 'CHANGELOG.md')
+  if (@($whatsNew).Count -gt 0) {
+    $right.Add(@{ T = '' })
+    $right.Add(@{ T = "What's new"; C = $c })
+    foreach ($n in $whatsNew) { $right.Add(@{ T = "• $n"; C = $d }) }
+  }
+
+  # ── Render ──
+  $renderCell = {
+    param($Cell, $CellWidth)
+    $padded = Format-GateBoxCell -Text ([string]$Cell.T) -Width $CellWidth
+    if ($Cell.C) { "$($Cell.C)$padded$r" } else { $padded }
+  }
+
+  $title = " EntraGate v$ver "
+  $top = ('─' * $Width).ToCharArray()
+  $top[0] = '╭'; $top[$Width - 1] = '╮'; $top[$leftW + 3] = '┬'
+  for ($i = 0; $i -lt $title.Length; $i++) { $top[2 + $i] = $title[$i] }
+  Write-Host "${c}$(-join $top)${r}"
+
+  $rows = [Math]::Max($left.Count, $right.Count)
+  for ($i = 0; $i -lt $rows; $i++) {
+    $l = if ($i -lt $left.Count)  { $left[$i] }  else { @{ T = '' } }
+    $rt = if ($i -lt $right.Count) { $right[$i] } else { @{ T = '' } }
+    Write-Host ("${c}│${r} " + (& $renderCell $l $leftW) + " ${c}│${r} " + (& $renderCell $rt $rightW) + " ${c}│${r}")
+  }
+
+  $bottom = ('─' * $Width).ToCharArray()
+  $bottom[0] = '╰'; $bottom[$Width - 1] = '╯'; $bottom[$leftW + 3] = '┴'
+  Write-Host "${c}$(-join $bottom)${r}"
 }
 
 function Write-Cyber {

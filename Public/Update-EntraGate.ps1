@@ -80,6 +80,9 @@ function Update-EntraGate {
     if ($ahead -gt 0) {
       Write-Cyber "Local is $ahead commit(s) ahead of the remote — push when ready; other machines update from there." 'INFO' 'Cyan'
     }
+    # "Up to date" is about the DISK. A pwsh that was already running keeps the module
+    # code it loaded at start — the usual reason a fresh fix still "doesn't work".
+    Write-Cyber "Sessions already running keep their loaded code — reload with [R] in menu 9, or Import-Module EntraGate -Force." 'INFO' 'DarkGray'
     return
   }
   if ($behind -gt 0) { Write-Cyber "Remote has $behind new commit(s)." 'INFO' 'Cyan' }
@@ -109,7 +112,7 @@ function Update-EntraGate {
     Write-Cyber "Already up to date ($($after.Output))." 'OK' 'Green'
   } else {
     Write-Cyber "Updated: $($before.Output)  ->  $($after.Output)" 'OK' 'Green'
-    Write-Cyber "Start a new pwsh (or Import-Module EntraGate -Force) to load the new code." 'INFO' 'Cyan'
+    Write-Cyber "Load the new code: [R] in menu 9 of a running session, Import-Module EntraGate -Force, or a new pwsh." 'INFO' 'Cyan'
   }
 }
 
