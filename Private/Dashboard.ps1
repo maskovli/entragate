@@ -62,9 +62,10 @@ $script:GateDashboardSections = [ordered]@{
 # what keeps the on-disk snapshot down to counts, timestamps and names of roles.
 #   int        a count                 int+delta  a count whose change since the last
 #   date       a point in time                    snapshot is shown on the dashboard
-#   bool/string                        
+#   bool/string                        roles      a list of { Role; EndDateTime; Scope } —
+#                                                 display names and scope ids only
 $script:GateDashboardValueSchema = @{
-  Pim        = [ordered]@{ Eligible = 'int+delta'; Active = 'int'; SoonestEnd = 'date'; SoonestRole = 'string' }
+  Pim        = [ordered]@{ Eligible = 'int+delta'; Active = 'int'; SoonestEnd = 'date'; SoonestRole = 'string'; ActiveRoles = 'roles' }
   Ca         = [ordered]@{ Enabled = 'int+delta'; ReportOnly = 'int'; Disabled = 'int'; Total = 'int' }
   Risk       = [ordered]@{ Total = 'int+delta'; High = 'int' }
   Reviews    = [ordered]@{ Pending = 'int+delta'; Deadline = 'date' }
@@ -82,6 +83,12 @@ function ConvertTo-GateDashboardTyped {
     DateTime for ISO timestamps (ConvertFrom-Json parses those itself). Pure.
   #>
   param($Value, [Parameter(Mandatory)][string]$Type)
+  if ($Type -eq 'roles') {
+    # A list — empty, never $null. Assigned, not wrapped in @(): the callee returns ",$array"
+    # (one object), and @(command) around that would nest the list one level deeper.
+    $list = ConvertTo-GateDashboardRoleList -Value $Value
+    return ,[object[]]$list
+  }
   if ($null -eq $Value) { return $null }
   switch -Regex ($Type) {
     '^int'  { if ("$Value" -eq '') { return $null }; return [int]$Value }
@@ -95,6 +102,35 @@ function ConvertTo-GateDashboardTyped {
     '^bool' { return [bool]$Value }
     default { return "$Value" }
   }
+}
+
+function ConvertTo-GateDashboardRoleList {
+  <#
+  .SYNOPSIS  Normalise a list of active roles to Role / EndDateTime / Scope objects. Pure.
+  .DESCRIPTION
+    Accepts live hashtables, objects and what ConvertFrom-Json hands back, matching keys
+    case-insensitively. Nothing else survives — no principal ids, no UPNs — which is what
+    keeps the snapshot to role names and scope ids. Order is kept. Always an array.
+  #>
+  param($Value)
+  $out = [System.Collections.Generic.List[object]]::new()
+  foreach ($item in @($Value)) {
+    if ($null -eq $item) { continue }
+    $pick = {
+      param($Key)
+      if ($item -is [System.Collections.IDictionary]) { if ($item.Contains($Key)) { return $item[$Key] }; return $null }
+      $p = $item.PSObject.Properties[$Key]
+      return ($p ? $p.Value : $null)
+    }
+    $role  = "$(& $pick 'Role')".Trim()
+    $scope = "$(& $pick 'Scope')".Trim()
+    $out.Add([pscustomobject]@{
+      Role        = ($role -eq '') ? 'unknown role' : $role
+      EndDateTime = ConvertTo-GateDashboardTyped -Value (& $pick 'EndDateTime') -Type 'date'
+      Scope       = ($scope -eq '') ? '/' : $scope
+    })
+  }
+  return ,[object[]]$out.ToArray()
 }
 
 function ConvertTo-GateDashboardValue {
@@ -237,33 +273,71 @@ function Resolve-GateDashboardError {
 
 # ── Collectors — each returns the raw counters or throws; the runner classifies ──
 
-function Get-GateDashboardSoonestEnd {
+function Get-GateDirectoryRoleNames {
   <#
-  .SYNOPSIS  The active assignment that ends first: @{ RoleDefinitionId; EndDateTime }, or $null.
+  .SYNOPSIS  roleDefinitionId → displayName for every directory role, one Graph call per session.
   .DESCRIPTION
-    Permanent assignments have no endDateTime and are skipped — "ends in" is only ever
-    said about an activation that actually ends. Pure.
+    Cached in $script:GateSession.RoleNames, which Connect-GateGraph clears with the other
+    per-session caches, so a tenant switch never shows another tenant's custom role names.
+    A failed lookup yields an empty map and is not cached: callers fall back to the id and
+    the next collection tries again.
   #>
-  param([array]$Instances)
-  $best = $null
-  foreach ($i in @($Instances)) {
-    if (-not $i.endDateTime) { continue }
-    $end = ConvertTo-GateDashboardTyped -Value $i.endDateTime -Type 'date'
-    if ($null -eq $end) { continue }
-    if (-not $best -or $end -lt $best.EndDateTime) {
-      $best = @{ RoleDefinitionId = "$($i.roleDefinitionId)"; EndDateTime = $end }
+  if ($script:GateSession.RoleNames -is [hashtable]) { return $script:GateSession.RoleNames }
+  $map = @{}
+  try {
+    foreach ($def in @(Invoke-GateGraphGet 'v1.0/roleManagement/directory/roleDefinitions?$select=id,displayName')) {
+      if ($def.id -and $def.displayName) { $map["$($def.id)"] = "$($def.displayName)" }
+    }
+    $script:GateSession.RoleNames = $map
+  } catch {
+    Write-Verbose "Role definition lookup failed, showing role ids: $(Get-GateGraphErrorMessage $_)"
+  }
+  return $map
+}
+
+function Sort-GateDashboardRoles {
+  <# .SYNOPSIS  Soonest end first, permanent (no end) last, name as the tiebreak. Pure. #>
+  param([array]$Roles)
+  $timed = @($Roles | Where-Object { $null -ne $_.EndDateTime } | Sort-Object -Property EndDateTime, Role)
+  $perm  = @($Roles | Where-Object { $null -eq $_.EndDateTime } | Sort-Object -Property Role)
+  return ,[object[]]($timed + $perm)
+}
+
+function Get-GateDashboardActiveRoles {
+  <#
+  .SYNOPSIS  Active assignment instances → sorted { Role; EndDateTime; Scope } list. Pure.
+  .DESCRIPTION
+    EndDateTime is $null for a permanent assignment (and for an end Graph sent in a form
+    that does not parse — then it is shown as permanent rather than as a countdown to a
+    guess). Scope is directoryScopeId, '/' meaning tenant-wide. A role whose name is not
+    in -Names shows the first eight characters of its id.
+  #>
+  param([array]$Instances, [hashtable]$Names = @{})
+  $roles = foreach ($i in @($Instances)) {
+    if ($null -eq $i) { continue }
+    $id   = "$($i.roleDefinitionId)".Trim()
+    $name = if ($Names -and $id -and $Names.ContainsKey($id) -and "$($Names[$id])" -ne '') { "$($Names[$id])" }
+            elseif ($id.Length -gt 8) { $id.Substring(0, 8) }
+            elseif ($id -ne '')       { $id }
+            else                      { 'unknown role' }
+    [pscustomobject]@{
+      Role        = $name
+      EndDateTime = ConvertTo-GateDashboardTyped -Value $i.endDateTime -Type 'date'
+      Scope       = ("$($i.directoryScopeId)".Trim() -eq '') ? '/' : "$($i.directoryScopeId)".Trim()
     }
   }
-  return $best
+  $sorted = Sort-GateDashboardRoles -Roles @($roles)   # assigned, not @()-wrapped: see ConvertTo-GateDashboardTyped
+  return ,[object[]]$sorted
 }
 
 function Get-GateDashboardPimCounts {
   <#
-  .SYNOPSIS  Active + eligible directory roles for a principal, plus the soonest activation end.
+  .SYNOPSIS  Active + eligible directory roles for a principal, with every active role and its end.
   .DESCRIPTION
-    Raw REST only. The role display name costs one extra call and is resolved only when
-    something is active; if that lookup fails the GUID still identifies the role.
-  .OUTPUTS   @{ Eligible; Active; SoonestEnd; SoonestRole }
+    Raw REST only. Display names come from one roleDefinitions call per session
+    (Get-GateDirectoryRoleNames), made only when something is active. PIM for Groups and
+    Azure resources stay in Invoke-GatePim -PimAction ListActive.
+  .OUTPUTS   @{ Eligible; Active; SoonestEnd; SoonestRole; ActiveRoles }
   #>
   param([Parameter(Mandatory)][string]$PrincipalId)
 
@@ -273,22 +347,16 @@ function Get-GateDashboardPimCounts {
   $eligible = @(Invoke-GateGraphGet "$base/roleEligibilityScheduleInstances?`$filter=$filter")
   $active   = @(Invoke-GateGraphGet "$base/roleAssignmentScheduleInstances?`$filter=$filter&`$select=id,roleDefinitionId,directoryScopeId,endDateTime")
 
-  $soonest = Get-GateDashboardSoonestEnd -Instances $active
-  $role = $null
-  if ($soonest) {
-    $role = $soonest.RoleDefinitionId
-    try {
-      $def = Invoke-GateGraphGet "$base/roleDefinitions/$($soonest.RoleDefinitionId)?`$select=id,displayName"
-      if ($def.displayName) { $role = [string]$def.displayName }
-    } catch {
-      Write-Verbose "Role display name lookup failed, showing the id: $(Get-GateGraphErrorMessage $_)"
-    }
-  }
+  $names = @{}
+  if ($active.Count -gt 0) { $names = Get-GateDirectoryRoleNames }
+  $roles   = Get-GateDashboardActiveRoles -Instances $active -Names $names   # already an array; @() here would nest it
+  $soonest = @($roles | Where-Object { $null -ne $_.EndDateTime } | Select-Object -First 1)
   return @{
     Eligible    = $eligible.Count
     Active      = $active.Count
-    SoonestEnd  = $soonest ? $soonest.EndDateTime : $null
-    SoonestRole = $role
+    SoonestEnd  = ($soonest.Count -gt 0) ? $soonest[0].EndDateTime : $null
+    SoonestRole = ($soonest.Count -gt 0) ? $soonest[0].Role : $null
+    ActiveRoles = $roles
   }
 }
 

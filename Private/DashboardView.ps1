@@ -9,23 +9,55 @@
 # Get-GateDashboardLines is pure (state in, line objects out) so the grouping, the
 # reasons and the delta text are testable without a console. Show-GateDashboard only
 # prints. The ANSI palette is the same 256-colour set the rest of the TUI uses.
+#
+# The PIM line lists every active directory role as a child line with a T-minus countdown
+# (T-hh:mm:ss) that keeps ticking while the menu waits for input — see "Live countdown"
+# at the end of this file. No Graph is involved in the tick; the end times are in the state.
 
-function Format-GateTimeLeft {
-  <# .SYNOPSIS  "47 min", "2 h 15 min", "3 d 4 h", "less than a minute", "ended". Pure. #>
-  param([Parameter(Mandatory)][datetimeoffset]$End, [datetimeoffset]$Now = [datetimeoffset]::Now)
-  $span = $End - $Now
-  if ($span.TotalSeconds -le 0) { return 'ended' }
-  if ($span.TotalMinutes -lt 1) { return 'less than a minute' }
-  $mins  = [int][math]::Floor($span.TotalMinutes)
-  if ($mins -lt 60) { return "$mins min" }
-  $hours = [int][math]::Floor($span.TotalHours)
-  if ($hours -lt 24) {
-    $m = $mins - $hours * 60
-    return ($m -gt 0) ? "$hours h $m min" : "$hours h"
+function Format-GateCountdown {
+  <#
+  .SYNOPSIS  "T-hh:mm:ss" to an end time, "permanent" for none, "T-00:00:00 · expired" once passed. Pure.
+  .DESCRIPTION
+    Hours are not capped at 24 — T-30:00:00 is a valid countdown. Whole seconds, rounded
+    down, so the display never shows a second the role does not have.
+  #>
+  param($End, [datetimeoffset]$Now = [datetimeoffset]::Now)
+  $end = ConvertTo-GateDashboardTyped -Value $End -Type 'date'
+  if ($null -eq $end) { return 'permanent' }
+  $secs = [long][math]::Floor(($end - $Now).TotalSeconds)
+  if ($secs -le 0) { return 'T-00:00:00 · expired' }
+  $h = [math]::Floor($secs / 3600); $m = [math]::Floor(($secs % 3600) / 60); $s = $secs % 60
+  return ('T-{0:00}:{1:00}:{2:00}' -f $h, $m, $s)
+}
+
+function Format-GateDashboardRoleLine {
+  <#
+  .SYNOPSIS  One child line under the PIM header: "  T-06:10:32  Role" (+ " · scope: <id>" off tenant scope). Pure.
+  .DESCRIPTION
+    The countdown column is ten wide so names line up; "permanent" is dim, an expired
+    countdown red. A scope other than "/" is appended dim. The visible width stays within
+    -MaxWidth by truncating the role name with "…", never below twelve characters — the
+    tick rewrites these lines in place and a wrapped line would break the row arithmetic.
+  #>
+  param([Parameter(Mandatory)]$Role, [datetimeoffset]$Now = [datetimeoffset]::Now, [int]$MaxWidth = 98)
+  $red = "`e[38;5;196m"; $d = "`e[38;5;240m"; $r = "`e[0m"
+  $count   = Format-GateCountdown -End $Role.EndDateTime -Now $Now
+  $col     = $count.PadRight(10)
+  $scope   = "$($Role.Scope)".Trim()
+  $suffix  = ($scope -ne '' -and $scope -ne '/') ? " · scope: $scope" : ''
+  $name    = "$($Role.Role)".Trim()
+  if ($name -eq '') { $name = 'unknown role' }
+  # Fit: the name keeps at least 30 characters, a long scope id is what gets cut first.
+  $avail = [Math]::Max(12, $MaxWidth - (2 + $col.Length + 2))
+  if (($name.Length + $suffix.Length) -gt $avail) {
+    $nameRoom = [Math]::Max([Math]::Min(30, $avail), $avail - $suffix.Length)
+    if ($name.Length -gt $nameRoom) { $name = $name.Substring(0, $nameRoom - 1) + '…' }
+    $suffixRoom = $avail - $name.Length
+    if ($suffix.Length -gt $suffixRoom) { $suffix = ($suffixRoom -gt 1) ? ($suffix.Substring(0, $suffixRoom - 1) + '…') : '' }
   }
-  $days = [int][math]::Floor($span.TotalDays)
-  $h = $hours - $days * 24
-  return ($h -gt 0) ? "$days d $h h" : "$days d"
+  $colText = if ($count -match 'expired') { "${red}$col${r}" } elseif ($count -eq 'permanent') { "${d}$col${r}" } else { $col }
+  $tail    = $suffix ? "${d}$suffix${r}" : ''
+  return "  $colText  $name$tail"
 }
 
 function Format-GateDashboardTime {
@@ -66,9 +98,10 @@ function Get-GateDashboardLine {
   $g = "`e[38;5;46m"; $y = "`e[38;5;226m"; $red = "`e[38;5;196m"; $d = "`e[38;5;240m"; $r = "`e[0m"
   $meta = $script:GateDashboardSections[$Section.Name]
   $menu = "${d}· menu $($meta.Menu)${r}"
-  $line = { param($Rank, $Text)
+  $line = { param($Rank, $Text, $Children)
     $sev = switch ($Rank) { { $_ -le 1 } { 'Attention' } 2 { 'Healthy' } default { 'NotAssessed' } }
-    [pscustomobject]@{ Name = $Section.Name; Severity = $sev; Rank = $Rank; Text = $Text }
+    # @($null) is a one-element array; a line without children must get an empty one.
+    [pscustomobject]@{ Name = $Section.Name; Severity = $sev; Rank = $Rank; Text = $Text; Children = @($Children | Where-Object { $null -ne $_ }) }
   }
 
   if ($Section.Status -ne 'Ok') {
@@ -90,13 +123,11 @@ function Get-GateDashboardLine {
     'Pim' {
       $elig = "$($v.Eligible) eligible$(& $dt 'Eligible')"
       if ($v.Active -gt 0) {
-        $ends = ''
-        if ($null -ne $v.SoonestEnd) {
-          $role = $v.SoonestRole ? $v.SoonestRole : 'a role'
-          $ends = " ${d}·${r} $role ends in $(Format-GateTimeLeft -End $v.SoonestEnd -Now $Now)"
-        }
+        # Header line, then one child per active role (soonest end first, permanent last);
+        # Show-GateDashboard formats the children with the countdown for its own "now".
         $s = ($v.Active -eq 1) ? '' : 's'
-        return (& $line 2 "${g}●${r} $($v.Active) PIM role$s active$ends   ${d}○ $elig${r}")
+        $roles = Sort-GateDashboardRoles -Roles @($v.ActiveRoles)
+        return (& $line 2 "${g}●${r} $($v.Active) PIM role$s active ${d}· $elig${r}" $roles)
       }
       return (& $line 2 "${d}○${r} $($v.Eligible) PIM roles eligible$(& $dt 'Eligible') ${d}(none active)${r}")
     }
@@ -198,20 +229,44 @@ function Show-GateDashboard {
   $c = "`e[38;5;51m"; $d = "`e[38;5;240m"; $r = "`e[0m"
   $lines = Get-GateDashboardLines -State $State -Previous $Previous -Now $Now
 
-  Write-Host ""
-  Write-Host "  $(Format-GateDashboardHeadline -Lines $lines -AsOf $State.CollectedAt -Cached:$Cached -Now $Now)"
+  # Assemble first, print after: the countdown needs to know how many lines follow the
+  # first role line, and counting what is printed is the only way that survives scrolling.
+  $out = [System.Collections.Generic.List[string]]::new()
+  $firstRole = -1; $roles = @(); $roleWidth = 0
+  $out.Add('')
+  $out.Add("  $(Format-GateDashboardHeadline -Lines $lines -AsOf $State.CollectedAt -Cached:$Cached -Now $Now)")
   $titles = [ordered]@{ Attention = 'Needs attention'; Healthy = 'Healthy'; NotAssessed = 'Not assessed' }
   foreach ($sev in $titles.Keys) {
     $members = @($lines | Where-Object Severity -eq $sev)
     if ($members.Count -eq 0) { continue }
-    Write-Host ""
-    Write-Host "  ${c}$($titles[$sev])${r}"
-    foreach ($l in $members) { Write-Host "  $($l.Text)" }
+    $out.Add('')
+    $out.Add("  ${c}$($titles[$sev])${r}")
+    foreach ($l in $members) {
+      $out.Add("  $($l.Text)")
+      foreach ($child in @($l.Children)) {
+        if ($firstRole -lt 0) { $firstRole = $out.Count; $roles = @($l.Children) }
+        $text = "  $(Format-GateDashboardRoleLine -Role $child -Now $Now)"
+        $out.Add($text)
+        $roleWidth = [Math]::Max($roleWidth, (Get-GateVisibleLength $text))
+      }
+    }
   }
   $budgetHit = @($State.Sections.Values | Where-Object Status -eq 'Budget').Count -gt 0
   if ($budgetHit) {
-    Write-Host ""
-    Write-Host "  ${d}Not everything fit in $($State.BudgetSeconds)s: raise dashboardBudgetSeconds in $(Get-GateConfigPath), or press D to retry.${r}"
+    $out.Add('')
+    $out.Add("  ${d}Not everything fit in $($State.BudgetSeconds)s: raise dashboardBudgetSeconds in $(Get-GateConfigPath), or press D to retry.${r}")
+  }
+  foreach ($o in $out) { Write-Host $o }
+
+  # Bookkeeping for the live countdown (Read-GateMenuChoice): the role lines, how many
+  # lines this block printed after the first of them, and their widest visible width.
+  $script:GateDashboardTick = $null
+  if ($firstRole -ge 0) {
+    $script:GateDashboardTick = @{
+      Roles               = $roles
+      LinesAfterFirstRole = $out.Count - $firstRole - 1
+      Width               = $roleWidth
+    }
   }
 }
 
@@ -264,7 +319,142 @@ function Update-GateDashboardView {
     Clear-Host
     Show-GateHeader @HeaderArgs
   }
+  $script:GateDashboardTick = $null
   Show-GateDashboard -State $fresh -Previous $Previous
   Save-GateDashboardSnapshot -State $fresh | Out-Null
   return $fresh
+}
+
+# ── Live countdown while the menu waits ───────────────────────────────────────
+#
+# While Read-Host waits at "Select:", the role lines under the PIM header tick once a
+# second from the end times already in the state — no Graph. Show-GateDashboard records
+# where the role lines are relative to the end of its output; Start-EntraGate adds the
+# fixed height of its menu block; Wait-GateMenuKey rewrites each line in place (save
+# cursor, up N, carriage return, line, clear to end of line, restore cursor) until a key
+# is available, which Read-Host then consumes as usual. The four console seams are the
+# only code that touches the real console, so tests mock them; the decision and the
+# escape string are pure. Anything that goes wrong in the tick falls back to the plain
+# prompt. A role reaching zero shows "expired" and stops; D or a return from menu 1
+# re-collects.
+
+$script:GateDashboardTick = $null   # @{ Roles; LinesAfterFirstRole; Width } from the last render, or $null
+
+function Test-GateConsoleVirtualTerminal {
+  <# .SYNOPSIS  Console seam: does the host interpret ANSI cursor movement? #>
+  try { return [bool]$Host.UI.SupportsVirtualTerminal } catch { return $false }
+}
+
+function Get-GateConsoleSize {
+  <# .SYNOPSIS  Console seam: @{ Width; Height } of the window, 0/0 when unknown. #>
+  try { return @{ Width = [int][Console]::WindowWidth; Height = [int][Console]::WindowHeight } }
+  catch { return @{ Width = 0; Height = 0 } }
+}
+
+function Test-GateConsoleKeyAvailable {
+  <# .SYNOPSIS  Console seam: is a key waiting? Throws on redirected input — the caller treats that as "stop ticking". #>
+  return [bool][Console]::KeyAvailable
+}
+
+function Write-GateConsoleRaw {
+  <# .SYNOPSIS  Console seam: write raw text (escape sequences included), no newline, no host processing. #>
+  param([string]$Text)
+  [Console]::Write($Text)
+}
+
+function Test-GateCountdownTick {
+  <#
+  .SYNOPSIS  Should the role lines tick at this prompt? Pure — every input is a parameter.
+  .DESCRIPTION
+    Yes only when a human can press a key (interactive), the host moves the cursor (VT),
+    at least one role still has time left, the first role line is still inside the window
+    (LinesAbove < Height) and no role line wraps (LineWidth < Width). A wrapped or
+    scrolled-off line would make the cursor arithmetic rewrite the wrong rows.
+  #>
+  param(
+    [bool]$Interactive, [bool]$VirtualTerminal, [object[]]$Roles,
+    [int]$LinesAbove, [int]$Width, [int]$Height, [int]$LineWidth,
+    [datetimeoffset]$Now = [datetimeoffset]::Now
+  )
+  if (-not $Interactive -or -not $VirtualTerminal) { return $false }
+  if (@($Roles | Where-Object { $null -ne $_.EndDateTime -and $_.EndDateTime -gt $Now }).Count -eq 0) { return $false }
+  if ($LinesAbove -le 0 -or $Height -le 0 -or $LinesAbove -ge $Height) { return $false }
+  if ($Width -le 0 -or $LineWidth -ge $Width) { return $false }
+  return $true
+}
+
+function Get-GateCountdownRedraw {
+  <#
+  .SYNOPSIS  The escape string that rewrites every role line in place for -Now. Pure.
+  .DESCRIPTION
+    Per role: save cursor (ESC 7), up (LinesAbove - index) rows, carriage return, the
+    two-column margin and the line, clear to end of line (ESC [K), restore cursor (ESC 8).
+    The cursor ends exactly where it started, on the prompt.
+  #>
+  param([object[]]$Roles, [int]$LinesAbove, [datetimeoffset]$Now = [datetimeoffset]::Now)
+  $sb = [System.Text.StringBuilder]::new()
+  $Roles = @($Roles)
+  for ($j = 0; $j -lt $Roles.Count; $j++) {
+    $up = $LinesAbove - $j
+    if ($up -le 0) { continue }
+    [void]$sb.Append("`e7`e[${up}A`r  ").Append((Format-GateDashboardRoleLine -Role $Roles[$j] -Now $Now)).Append("`e[K`e8")
+  }
+  return $sb.ToString()
+}
+
+function Wait-GateMenuKey {
+  <#
+  .SYNOPSIS  Tick the countdown lines once a second until a key is pressed; the key is left for Read-Host.
+  .DESCRIPTION
+    Polls KeyAvailable every -PollMs and redraws only when the displayed second changes.
+    Returns as soon as a key is waiting, or when no role has time left (nothing to tick:
+    Read-Host then simply blocks as before). Any exception — redirected input, a host
+    without a console — ends the tick quietly; the prompt still works.
+  #>
+  param([Parameter(Mandatory)][object[]]$Roles, [Parameter(Mandatory)][int]$LinesAbove, [int]$PollMs = 250)
+  $shown = ''
+  try {
+    while (-not (Test-GateConsoleKeyAvailable)) {
+      $now   = [datetimeoffset]::Now
+      $stamp = $now.ToString('HH:mm:ss')
+      if ($stamp -ne $shown) {
+        Write-GateConsoleRaw (Get-GateCountdownRedraw -Roles $Roles -LinesAbove $LinesAbove -Now $now)
+        $shown = $stamp
+        if (@($Roles | Where-Object { $null -ne $_.EndDateTime -and $_.EndDateTime -gt $now }).Count -eq 0) { return }
+      }
+      Start-Sleep -Milliseconds $PollMs
+    }
+  } catch [System.Management.Automation.PipelineStoppedException] {
+    throw
+  } catch {
+    Write-Verbose "Countdown stopped: $($_.Exception.Message)"
+  }
+}
+
+function Read-GateMenuChoice {
+  <#
+  .SYNOPSIS  Print the menu prompt, tick the countdown while waiting (when it can), then read the choice.
+  .PARAMETER LinesBelowDashboard
+    Lines the caller printed between the end of the dashboard and the prompt line, so the
+    role lines can be found again from the prompt.
+  .PARAMETER Tick
+    The caller has rendered the dashboard since the last prompt. Without it the role lines'
+    distance from the prompt is unknown and the prompt is plain.
+  .DESCRIPTION
+    The prompt is written here and Read-Host is called without one, so the screen looks
+    the same whether or not the lines tick. Nothing here touches the console unless the
+    pure decision says a tick is possible; headless and non-VT hosts get the plain prompt.
+  #>
+  param([string]$Prompt = '  Select', [int]$LinesBelowDashboard = 0, [switch]$Tick)
+  Write-Host "${Prompt}: " -NoNewline
+  if ($Tick -and $script:GateDashboardTick) {
+    $t          = $script:GateDashboardTick
+    $linesAbove = $t.LinesAfterFirstRole + $LinesBelowDashboard + 1
+    $size       = Get-GateConsoleSize
+    if (Test-GateCountdownTick -Interactive (Test-GateInteractiveHost) -VirtualTerminal (Test-GateConsoleVirtualTerminal) `
+          -Roles $t.Roles -LinesAbove $linesAbove -Width $size.Width -Height $size.Height -LineWidth $t.Width) {
+      Wait-GateMenuKey -Roles $t.Roles -LinesAbove $linesAbove
+    }
+  }
+  return (Read-Host)
 }

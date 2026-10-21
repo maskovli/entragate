@@ -537,6 +537,7 @@ function Invoke-GateGraphLogin {
   $script:GateSession.GraphConnected   = $true
   $script:GateSession.CachedTenantName = $null
   $script:GateSession.CachedUserId     = $me.id
+  $script:GateSession.RoleNames        = $null
 }
 
 function Connect-GateGraph {
@@ -563,6 +564,7 @@ function Connect-GateGraph {
   # Reset per-session caches
   $script:GateSession.CachedTenantName = $null
   $script:GateSession.AzConnected      = $false
+  $script:GateSession.RoleNames        = $null
 
   if ($ForceLogin) { Invoke-GateGraphLogin -TenantId $TenantId -Reset; return }
 

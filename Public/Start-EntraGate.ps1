@@ -99,12 +99,18 @@ function Start-EntraGate {
 
   $c = "`e[38;5;51m"; $g = "`e[38;5;46m"; $d = "`e[38;5;240m"; $r = "`e[0m"
 
+  # $tickReady: the active-role countdown may tick at the next prompt. Set by every render
+  # of the dashboard, cleared by every choice — once anything else has printed, the role
+  # lines' distance from the prompt is unknown and the prompt stays plain.
+  $tickReady = $false
   if ($NoDashboard) {
     Write-Host ""
     Write-Host "  ${d}· Dashboard skipped (-NoDashboard) · D collects it${r}"
   } else {
+    $script:GateDashboardTick = $null
     Show-GateDashboard -State $dashboard -Previous $snapshot
     Save-GateDashboardSnapshot -State $dashboard | Out-Null
+    $tickReady = $true
   }
 
   # ── Menu loop ──
@@ -123,21 +129,27 @@ function Start-EntraGate {
   $switchLabel     = $null
   while ($menuRunning) {
     Write-Host ""
-    Write-Host "  ${c}Navigate to${r}" -ForegroundColor Cyan
-    Write-Host "  ${g}▸${r} 1  PIM Activation ${d}(Directory · Groups · Azure)${r}"
-    Write-Host "    2  Access Reviews"
-    Write-Host "  ${g}▸${r} 3  Break-Glass Accounts ${d}(health · provision)${r}"
-    Write-Host "  ${g}▸${r} 4  User Provisioning ${d}(new hire · copy users)${r}"
-    Write-Host "  ${g}▸${r} 5  Conditional Access ${d}(policies · break-glass gaps)${r}"
-    Write-Host "  ${g}▸${r} 6  Guest Lifecycle ${d}(stale · pending invites)${r}"
-    Write-Host "  ${g}▸${r} 7  Risky Users ${d}(identity protection)${r}"
-    Write-Host "  ${g}▸${r} 8  Apps & Licenses ${d}(expiring secrets · SKUs)${r}"
-    Write-Host "    9  Session & Auth"
-    Write-Host "    D  Refresh dashboard"
-    Write-Host "    T  Change tenant ${d}(saved profiles)${r}"
-    Write-Host "    Q  Quit"
+    # One line per entry so the block's height is known: the countdown needs the distance
+    # from the role lines to the prompt (this block plus the two blank lines around it).
+    $menuLines = @(
+      "  ${c}Navigate to${r}"
+      "  ${g}▸${r} 1  PIM Activation ${d}(Directory · Groups · Azure)${r}"
+      "    2  Access Reviews"
+      "  ${g}▸${r} 3  Break-Glass Accounts ${d}(health · provision)${r}"
+      "  ${g}▸${r} 4  User Provisioning ${d}(new hire · copy users)${r}"
+      "  ${g}▸${r} 5  Conditional Access ${d}(policies · break-glass gaps)${r}"
+      "  ${g}▸${r} 6  Guest Lifecycle ${d}(stale · pending invites)${r}"
+      "  ${g}▸${r} 7  Risky Users ${d}(identity protection)${r}"
+      "  ${g}▸${r} 8  Apps & Licenses ${d}(expiring secrets · SKUs)${r}"
+      "    9  Session & Auth"
+      "    D  Refresh dashboard"
+      "    T  Change tenant ${d}(saved profiles)${r}"
+      "    Q  Quit"
+    )
+    foreach ($menuLine in $menuLines) { Write-Host $menuLine }
     Write-Host ""
-    $choice = Read-Host "  Select"
+    $choice    = Read-GateMenuChoice -Prompt '  Select' -LinesBelowDashboard ($menuLines.Count + 2) -Tick:$tickReady
+    $tickReady = $false
 
     # One failing action must not end the session. A module used to throw straight
     # through this loop (e.g. an empty justification), and under ErrorActionPreference
@@ -155,6 +167,7 @@ function Start-EntraGate {
           if ($dashboard -and $null -ne $dashboard.CollectedAt) {
             $collectArgs = Get-GateDashboardCollectArgs -TenantId $tidFull -BudgetSeconds $budgetOverride
             $dashboard   = Update-GateDashboardView -CollectArgs $collectArgs -State $dashboard -Previous $snapshot -Section Pim
+            $tickReady   = $true
           }
         }
         '2' {
@@ -235,6 +248,7 @@ function Start-EntraGate {
           $collectArgs = Get-GateDashboardCollectArgs -TenantId $tidFull -BudgetSeconds $budgetOverride
           $dashboard   = Update-GateDashboardView -CollectArgs $collectArgs -Previous $snapshot -ClearScreen `
                            -HeaderArgs @{ Account = $ctx.Account; TenantName = $tenant; TenantId = $tidFull }
+          $tickReady   = $true
         }
         { $_ -match '^[Tt]$' } {
           # Change tenant: pick a saved profile (or type another tenant) and restart the

@@ -437,3 +437,105 @@ Describe 'Start-EntraGate — [R] Reload module' {
         }
     }
 }
+
+Describe 'Start-EntraGate — nedtellingen tikker ved menyprompten bare rett etter en tegning' {
+    # Show-GateDashboard er ekte (Write-Host dempet) så den noterer hvor rollelinjene står;
+    # konsollsømmene og Wait-GateMenuKey er mocket, så ingen test rører en ekte konsoll.
+    BeforeEach {
+        InModuleScope EntraGate -Parameters @{ b = $script:TidB; dir = $script:dashboardDir } {
+            if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
+            Mock Clear-Host         { }
+            Mock Show-GateHeader    { }
+            Mock Write-Host         { }
+            Mock Write-Cyber        { }
+            Mock Test-GateInteractiveHost        { $true }
+            Mock Test-GateConsoleVirtualTerminal { $true }
+            Mock Get-GateConsoleSize             { @{ Width = 120; Height = 60 } }
+            Mock Wait-GateMenuKey   { }
+            Mock Get-GateAuthRecord { $null }
+            Mock Connect-GateGraph  { $script:GateSession.GraphConnected = $true }
+            Mock Get-MgContext      { [pscustomobject]@{ Account = 'y@spirhed.onmicrosoft.com'; TenantId = $b } }
+            Mock Get-GateTenantName { 'Spirhed' }
+            Mock Update-GateProfileFromSignIn { $null }
+            Mock Get-GateUserId     { 'me-id' }
+            Mock Get-GateConfig     { [pscustomobject]$script:GateConfigDefaults }
+            Mock Invoke-GatePim     { }
+            Mock Invoke-GateAccessReview { }
+            Mock Get-GateDashboard  {
+                $s = New-GateDashboardState -TenantId $TenantId -BudgetSeconds $BudgetSeconds
+                $s.CollectedAt = [datetimeoffset]::Now
+                $s.Sections.Pim = New-GateDashboardSection -Name Pim -Status Ok -CollectedAt $s.CollectedAt -Value @{
+                    Eligible = 5; Active = 1
+                    ActiveRoles = @(@{ Role = 'Global Administrator'; EndDateTime = [datetimeoffset]::Now.AddMinutes(47); Scope = '/' })
+                }
+                $s
+            }
+            $script:GateDashboardTick = $null
+        }
+    }
+    AfterEach { InModuleScope EntraGate { $script:GateSession.GraphConnected = $false; $script:GateDashboardTick = $null } }
+
+    It 'Første prompt etter oppstartstegningen tikker; avstanden er linjer etter første rollelinje + menyblokken (13 + 2 blanke) + 1' {
+        InModuleScope EntraGate -Parameters @{ b = $script:TidB; dir = $script:dashboardDir } {
+            $script:menu = [System.Collections.Queue]::new([object[]]@('2', 'Q'))
+            Mock Read-Host { $script:menu.Dequeue() }
+
+            Start-EntraGate
+
+            $script:GateDashboardTick | Should -Not -BeNullOrEmpty
+            $expected = $script:GateDashboardTick.LinesAfterFirstRole + 13 + 2 + 1
+            Should -Invoke Wait-GateMenuKey -Exactly -Times 1 -ParameterFilter { $LinesAbove -eq $expected -and @($Roles).Count -eq 1 }
+            Should -Invoke Read-Host -Exactly -Times 2            # prompten etter meny 2 tikket ikke: avstanden er ukjent
+        }
+    }
+    It 'Headless: Wait-GateMenuKey kalles aldri' {
+        InModuleScope EntraGate -Parameters @{ b = $script:TidB; dir = $script:dashboardDir } {
+            Mock Test-GateInteractiveHost { $false }
+            $script:menu = [System.Collections.Queue]::new([object[]]@('Q'))
+            Mock Read-Host { $script:menu.Dequeue() }
+
+            Start-EntraGate
+
+            Should -Invoke Wait-GateMenuKey -Exactly -Times 0
+        }
+    }
+    It '-NoDashboard: ingen tikking før [D] har tegnet dashboardet — så tikker neste prompt' {
+        InModuleScope EntraGate -Parameters @{ b = $script:TidB; dir = $script:dashboardDir } {
+            $script:menu = [System.Collections.Queue]::new([object[]]@('D', 'Q'))
+            Mock Read-Host { $script:menu.Dequeue() }
+
+            Start-EntraGate -NoDashboard
+
+            Should -Invoke Wait-GateMenuKey -Exactly -Times 1
+            Should -Invoke Read-Host        -Exactly -Times 2
+        }
+    }
+    It 'Tilbake fra meny 1 tegnes PIM om, og prompten tikker igjen' {
+        InModuleScope EntraGate -Parameters @{ b = $script:TidB; dir = $script:dashboardDir } {
+            $script:menu = [System.Collections.Queue]::new([object[]]@('1', 'Q'))
+            Mock Read-Host { $script:menu.Dequeue() }
+
+            Start-EntraGate
+
+            Should -Invoke Wait-GateMenuKey -Exactly -Times 2
+        }
+    }
+    It 'Bare permanente roller: prompten er vanlig' {
+        InModuleScope EntraGate -Parameters @{ b = $script:TidB; dir = $script:dashboardDir } {
+            Mock Get-GateDashboard {
+                $s = New-GateDashboardState -TenantId $TenantId -BudgetSeconds $BudgetSeconds
+                $s.CollectedAt = [datetimeoffset]::Now
+                $s.Sections.Pim = New-GateDashboardSection -Name Pim -Status Ok -CollectedAt $s.CollectedAt -Value @{
+                    Eligible = 5; Active = 1; ActiveRoles = @(@{ Role = 'Global Reader'; EndDateTime = $null; Scope = '/' })
+                }
+                $s
+            }
+            $script:menu = [System.Collections.Queue]::new([object[]]@('Q'))
+            Mock Read-Host { $script:menu.Dequeue() }
+
+            Start-EntraGate
+
+            Should -Invoke Wait-GateMenuKey -Exactly -Times 0
+        }
+    }
+}

@@ -207,4 +207,5 @@ $script:GateSession = @{
   AzConnected      = $false
   CachedTenantName = $null
   CachedUserId     = $null
+  RoleNames        = $null   # roleDefinitionId → displayName; filled by the dashboard on first use
 }
