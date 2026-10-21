@@ -1,0 +1,135 @@
+# EntraGate CI: the Pester suite on the three platforms the module ships for, plus a
+# report-only PSScriptAnalyzer pass. CONTRIBUTING.md shows how to run the same locally.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Pinned so every run installs the same thing. The suite is written for Pester 5;
+  # EntraGate.psm1 accepts Microsoft.Graph.Authentication 2.15.0 or newer.
+  PESTER_VERSION: '5.7.1'
+  GRAPH_AUTH_VERSION: '2.26.1'
+  PSSA_VERSION: '1.25.0'
+
+jobs:
+  test:
+    name: Pester (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Cache PowerShell modules
+        id: cache
+        uses: actions/cache@v6
+        with:
+          # CurrentUser module root: ~/.local/share/powershell/Modules on Linux and macOS,
+          # ~/Documents/PowerShell/Modules on Windows. Both are listed; the absent one is skipped.
+          path: |
+            ~/.local/share/powershell/Modules
+            ~/Documents/PowerShell/Modules
+          key: psmodules-${{ runner.os }}-pester${{ env.PESTER_VERSION }}-graphauth${{ env.GRAPH_AUTH_VERSION }}
+
+      - name: Install Pester and Microsoft.Graph.Authentication
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          # Only Microsoft.Graph.Authentication is needed: the module imports nothing else at
+          # load, and the tests mock every workload and Az cmdlet (verified by running the suite
+          # with no other module on PSModulePath). -SkipPublisherCheck because the Windows image
+          # ships Pester 3.x signed by a different certificate.
+          Install-Module -Name Pester -RequiredVersion $env:PESTER_VERSION -Scope CurrentUser -Force -SkipPublisherCheck
+          Install-Module -Name Microsoft.Graph.Authentication -RequiredVersion $env:GRAPH_AUTH_VERSION -Scope CurrentUser -Force
+
+      - name: Validate module manifest
+        run: Test-ModuleManifest ./EntraGate.psd1 | Format-List Name, Version, PowerShellVersion
+
+      - name: Run Pester
+        run: |
+          Import-Module Pester -RequiredVersion $env:PESTER_VERSION -Force
+          # -CI writes testResults.xml (NUnit 2.5) and exits non-zero on any failure.
+          Invoke-Pester ./Tests/ -CI -Output Detailed
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pester-results-${{ matrix.os }}
+          path: testResults.xml
+          if-no-files-found: warn
+
+  analyze:
+    name: PSScriptAnalyzer (report-only)
+    runs-on: ubuntu-latest
+    # Report-only until the existing findings are triaged: the job may fail without failing
+    # the workflow. Delete this line to make the analyzer blocking.
+    continue-on-error: true
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install PSScriptAnalyzer
+        run: Install-Module -Name PSScriptAnalyzer -RequiredVersion $env:PSSA_VERSION -Scope CurrentUser -Force
+
+      - name: Invoke-ScriptAnalyzer
+        run: |
+          Import-Module PSScriptAnalyzer -RequiredVersion $env:PSSA_VERSION
+          # -Path takes one path per call, so loop. _standalone/, pulse/ and workbooks/ are
+          # deliberately out of scope here.
+          $targets  = 'EntraGate.psm1', 'EntraGate.psd1', 'Public', 'Private', 'posture'
+          $findings = @(foreach ($t in $targets) { Invoke-ScriptAnalyzer -Path $t -Recurse -Severity Error, Warning })
+          $root     = (Get-Location).Path
+          $relative = { param($p) [IO.Path]::GetRelativePath($root, $p) -replace '\\', '/' }
+
+          # Inline annotations on the pull request (GitHub shows the first 10 per severity per step).
+          foreach ($f in $findings) {
+            $kind = ($f.Severity -eq 'Error') ? 'error' : 'warning'
+            Write-Host "::${kind} file=$(& $relative $f.ScriptPath),line=$($f.Line),col=$($f.Column),title=$($f.RuleName)::$($f.Message)"
+          }
+
+          # The full list goes to the job summary, grouped so the backlog can be triaged rule by rule.
+          $md = [System.Text.StringBuilder]::new()
+          [void]$md.AppendLine("## PSScriptAnalyzer: $($findings.Count) finding(s)")
+          [void]$md.AppendLine()
+          [void]$md.AppendLine('| Count | Severity | Rule |')
+          [void]$md.AppendLine('|---:|---|---|')
+          foreach ($g in ($findings | Group-Object Severity, RuleName | Sort-Object Count -Descending)) {
+            [void]$md.AppendLine("| $($g.Count) | $($g.Group[0].Severity) | $($g.Group[0].RuleName) |")
+          }
+          [void]$md.AppendLine()
+          [void]$md.AppendLine('<details><summary>All findings</summary>')
+          [void]$md.AppendLine()
+          [void]$md.AppendLine('| File | Line | Severity | Rule | Message |')
+          [void]$md.AppendLine('|---|---:|---|---|---|')
+          foreach ($f in ($findings | Sort-Object ScriptPath, Line)) {
+            $msg = $f.Message -replace '\|', '\|'
+            [void]$md.AppendLine("| $(& $relative $f.ScriptPath) | $($f.Line) | $($f.Severity) | $($f.RuleName) | $msg |")
+          }
+          [void]$md.AppendLine()
+          [void]$md.AppendLine('</details>')
+          if ($env:GITHUB_STEP_SUMMARY) { $md.ToString() | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8 }
+
+          $findings | Format-Table ScriptName, Line, Severity, RuleName -AutoSize | Out-String -Width 200 | Write-Host
+          if ($findings.Count -gt 0) {
+            Write-Host "::notice::$($findings.Count) PSScriptAnalyzer finding(s). Report-only for now (continue-on-error)."
+            exit 1
+          }
+          Write-Host 'No findings.'

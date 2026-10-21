@@ -8,6 +8,9 @@
 *.json.bak
 output/
 
+# Pester -CI result file (also produced by the CI workflow)
+testResults.xml
+
 # Ad-hoc CA / tenant exports and scratch scripts (EG-1 — may hold real tenant data)
 ca-export.json
 **/ca-export.json
