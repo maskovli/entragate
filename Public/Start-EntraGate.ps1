@@ -109,6 +109,14 @@ function Start-EntraGate {
 
   # ── Menu loop ──
 
+  # The module's own manifest, captured while this module instance is still intact. [R]
+  # reloads by this PATH, never by name: by name, a session launched from a worktree
+  # (tools/Start-EntraGateSession.ps1) silently gets the installed module instead of the
+  # tree it was started from, and two EntraGate instances stay loaded.
+  $moduleBase = if ($MyInvocation.MyCommand.Module) { $MyInvocation.MyCommand.Module.ModuleBase }
+                else { Split-Path -Parent $PSScriptRoot }
+  $manifest   = Join-Path $moduleBase 'EntraGate.psd1'
+
   $menuRunning     = $true
   $reloadRequested = $false
   $switchTenant    = $null   # tenant (GUID or domain) chosen with [T]; restarts the session
@@ -207,15 +215,15 @@ function Start-EntraGate {
             '^[Rr]$' {
               # A running pwsh keeps the module code it started with — edits on disk (the
               # symlinked working tree) are invisible until re-import. Reload here so a code
-              # change never requires hunting for a new terminal.
-              Write-Cyber "Reloading EntraGate from disk..." 'INFO' 'Cyan'
-              try {
-                Import-Module EntraGate -Force -ErrorAction Stop
-                $reloadRequested = $true
-                $menuRunning = $false
-              } catch {
-                Write-Cyber "Reload failed: $($_.Exception.Message)" 'ERR' 'Red'
-              }
+              # change never requires hunting for a new terminal. Only the flags are set:
+              # the import itself happens in the restart block after the menu loop, because
+              # Import-Module -Force removes THIS module instance — private helpers included —
+              # while this function is still running. Importing here used to leave the loop
+              # and the restart block calling Write-Cyber in a scope where it no longer
+              # existed ("The term 'Write-Cyber' is not recognized"), dropping the operator
+              # to the prompt.
+              $reloadRequested = $true
+              $menuRunning     = $false
             }
             '^[Dd]$' { Disconnect-MgGraph -ErrorAction SilentlyContinue | Out-Null; Write-Cyber "Disconnected." 'OK' 'Green'; $menuRunning = $false }
           }
@@ -282,8 +290,31 @@ function Start-EntraGate {
     elseif ($TenantId) { $restart.TenantId = $TenantId }
     if ($PSBoundParameters.ContainsKey('NoDashboard'))            { $restart.NoDashboard = $NoDashboard }
     if ($PSBoundParameters.ContainsKey('DashboardBudgetSeconds')) { $restart.DashboardBudgetSeconds = $DashboardBudgetSeconds }
-    if ($reloadRequested) { Write-Cyber "Module reloaded — restarting EntraGate." 'OK' 'Green' }
-    else                  { Write-Cyber "Switching tenant — a browser opens to sign in to $switchLabel." 'AUTH' 'Yellow' }
+    if ($switchTenant) {
+      Write-Cyber "Switching tenant — a browser opens to sign in to $switchLabel." 'AUTH' 'Yellow'
+    } else {
+      Write-Cyber "Reloading EntraGate from $manifest ..." 'INFO' 'Cyan'
+      # From here on, built-in cmdlets only. Import-Module -Force tears this module instance
+      # down the moment it returns — Write-Cyber and every Get-Gate*/Test-Gate* helper are
+      # gone even though this function is still on the stack (the old [R] handler crashed
+      # exactly there). The manifest PATH keeps a worktree session on its own tree; -Global
+      # puts the exports back in the global session state so `gate` keeps working at the
+      # prompt afterwards. Tests/StartEntraGate.Tests.ps1 enforces both with an AST check.
+      try {
+        Import-Module $manifest -Force -Global -ErrorAction Stop
+      } catch {
+        Write-Host '[' -NoNewline -ForegroundColor DarkGray
+        Write-Host 'ERR' -NoNewline -ForegroundColor Red
+        Write-Host '] ' -NoNewline -ForegroundColor DarkGray
+        Write-Host "Reload failed: $($_.Exception.Message)" -ForegroundColor Red
+        Write-Host "      Fix the code and start gate again — this session cannot go back to the menu: the module it was running is unloaded." -ForegroundColor DarkGray
+        return
+      }
+      Write-Host '[' -NoNewline -ForegroundColor DarkGray
+      Write-Host 'OK' -NoNewline -ForegroundColor Green
+      Write-Host '] ' -NoNewline -ForegroundColor DarkGray
+      Write-Host 'Module reloaded — restarting EntraGate.' -ForegroundColor Green
+    }
     EntraGate\Start-EntraGate @restart
     return
   }

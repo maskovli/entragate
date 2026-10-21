@@ -46,6 +46,12 @@ Tests/                  # Pester tests
   invalid input; only headless runs throw (naming the parameter to pass). Never let one empty prompt
   `throw` out of a menu action — `Start-EntraGate` runs under `ErrorActionPreference = Stop`
 - **Azure lazy connect**: `Connect-GateAzure` is only called when Azure Resources are needed
+- **Reload ([R] in menu 9)**: `Import-Module -Force` of EntraGate itself removes the running
+  module instance, private helpers included, while `Start-EntraGate` is still on the stack.
+  After that call only built-in cmdlets may run in the old scope (no `Write-Cyber`, no
+  `Get-Gate*`), and the import must use the manifest *path* captured at startup, never the
+  name — by name, a worktree session silently gets the installed module.
+  `Tests/StartEntraGate.Tests.ps1` enforces both with an AST check
 
 ### Graph module imports — lazy, never at module load
 
