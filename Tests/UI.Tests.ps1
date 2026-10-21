@@ -83,6 +83,55 @@ Describe 'Get-GateWhatsNew' {
         @(Get-GateWhatsNew -Path '/finnes/ikke.md').Count | Should -Be 0
         @(Get-GateWhatsNew -Path '').Count | Should -Be 0
     }
+    It 'Faller tilbake til nyeste utgitte versjon når [Unreleased] er tom (rett etter en release)' {
+        # Et release-kutt flytter alt fra [Unreleased] til [x.y.z]. Headeren skal da vise den
+        # nyeste utgivelsen — ikke stå tom til neste endring lander. Lenkereferansene nederst
+        # (Keep a Changelog) er verken seksjoner eller bullets.
+        @'
+# Changelog
+## [Unreleased]
+
+## [0.2.0] - 2026-10-21
+### Added
+- **Released** feature one
+- Released feature two
+### Fixed
+- Released fix three
+- Released fix four
+## [0.1.0] - 2026-04-20
+- old stuff
+
+[Unreleased]: https://github.com/example/repo/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/example/repo/compare/v0.1.0...v0.2.0
+'@ | Set-Content -LiteralPath $script:cl
+        $n = @(Get-GateWhatsNew -Path $script:cl -Max 3)
+        $n | Should -Be @('Released feature one', 'Released feature two', 'Released fix three')
+    }
+    It 'Regner en [Unreleased] med bare underoverskrifter som tom, og stopper ved første seksjon med bullets' {
+        @'
+## [Unreleased]
+### Added
+### Fixed
+## [0.3.0] - 2026-11-01
+- newest release
+## [0.2.0] - 2026-10-21
+- older release
+'@ | Set-Content -LiteralPath $script:cl
+        @(Get-GateWhatsNew -Path $script:cl) | Should -Be @('newest release')
+    }
+    It 'Bruker nyeste seksjon når [Unreleased] mangler helt' {
+        @'
+# Changelog
+## [1.0.0] - 2027-01-01
+- first stable
+## [0.9.0]
+- beta
+'@ | Set-Content -LiteralPath $script:cl
+        @(Get-GateWhatsNew -Path $script:cl) | Should -Be @('first stable')
+    }
+    It 'Den innsjekkede CHANGELOG.md gir alltid noe å vise — også rett etter et release-kutt' {
+        @(Get-GateWhatsNew -Path "$PSScriptRoot/../CHANGELOG.md").Count | Should -BeGreaterThan 0
+    }
 }
 
 Describe 'Show-GateHeader' {

@@ -50,20 +50,28 @@ function Format-GateBoxCell {
 
 function Get-GateWhatsNew {
   <#
-  .SYNOPSIS  First bullets under [Unreleased] in CHANGELOG.md — the header's "What's new".
+  .SYNOPSIS  First bullets of the newest CHANGELOG.md section — the header's "What's new".
   .DESCRIPTION
-    Best-effort: a missing or unparseable changelog (e.g. a -Copy install, which does not
-    ship it) just yields an empty list and the header drops the section. Markdown emphasis
-    is stripped; length is the renderer's problem (Format-GateBoxCell truncates).
+    Reads the bullets under [Unreleased]. Right after a release cut that section is empty,
+    so the feed falls back to the newest released section ([0.2.0], ...) instead of going
+    blank until the next change lands. Best-effort: a missing or unparseable changelog
+    (e.g. a -Copy install, which does not ship it) just yields an empty list and the header
+    drops the section. Markdown emphasis is stripped; length is the renderer's problem
+    (Format-GateBoxCell truncates).
   #>
   param([string]$Path, [int]$Max = 3)
   try {
     if (-not $Path -or -not (Test-Path -LiteralPath $Path)) { return @() }
     $out = [System.Collections.Generic.List[string]]::new()
-    $in  = $false
+    $in  = $false   # inside a '## [...]' section — Keep a Changelog lists them newest first
     foreach ($line in (Get-Content -LiteralPath $Path -ErrorAction Stop)) {
-      if ($line -match '^## \[Unreleased\]') { $in = $true; continue }
-      if ($in -and $line -match '^## ')      { break }
+      if ($line -match '^## \[') {
+        # Next section: done if the previous one gave us bullets; otherwise keep reading —
+        # that is an empty [Unreleased] falling through to the newest release.
+        if ($out.Count -gt 0) { break }
+        $in = $true
+        continue
+      }
       if ($in -and $line -match '^- (.+)$') {
         $out.Add((($Matches[1] -replace '[`*]', '').Trim()))
         if ($out.Count -ge $Max) { break }
