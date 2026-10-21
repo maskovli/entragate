@@ -36,6 +36,9 @@ $script:GateConfigDefaults = [ordered]@{
   # Optional: subscription passed to Connect-AzAccount so Az does not prompt for one.
   # No default — a wrong guess would put a privileged session in the wrong context.
   AzureSubscriptionId      = $null
+  # Optional: how the operator refers to the tenant. Seeds the name when a tenant profile
+  # is saved (Private/Profiles.ps1); the profile itself lives in profiles.json, not here.
+  Name                     = $null
 }
 
 # camelCase JSON key -> canonical PascalCase setting name.
@@ -48,6 +51,7 @@ $script:GateConfigKeyMap = @{
   secretexpirywindowdays   = 'SecretExpiryWindowDays'
   gueststaledays           = 'GuestStaleDays'
   azuresubscriptionid      = 'AzureSubscriptionId'
+  name                     = 'Name'
 }
 
 $script:GateConfigCache   = $null

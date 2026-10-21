@@ -21,9 +21,10 @@
 
 [CmdletBinding()]
 param(
-  # Optional. Leave unset to reuse whatever tenant is already signed in — that is
-  # the fast path (silent SSO). Only pass this to target a specific tenant; if it
-  # differs from the cached session EntraGate will ask before re-authenticating.
+  # Optional. Leave unset to pick from the saved tenant profiles (Enter = the cached
+  # sign-in, silent SSO) — that is the fast path. Pass a domain, a tenant GUID or the
+  # name of a saved profile to target a specific tenant; if it differs from the cached
+  # session EntraGate re-authenticates against it.
   [Alias('Tenant')]
   [string] $TenantId,
 
@@ -35,9 +36,10 @@ $ErrorActionPreference = 'Stop'
 # tools/ -> repo root
 $repo = Split-Path -Parent $PSScriptRoot
 
-# Validate tenant shape early (domain like contoso.onmicrosoft.com, or a tenant GUID).
-if ($TenantId -and $TenantId -notmatch '^[A-Za-z0-9][A-Za-z0-9.\-]*$') {
-  Write-Host "Invalid tenant '$TenantId' — expected a domain (contoso.onmicrosoft.com) or a tenant GUID." -ForegroundColor Red
+# Validate tenant shape early: a domain like contoso.onmicrosoft.com, a tenant GUID, or a
+# saved profile name (letters, digits, spaces, dots, dashes, underscores).
+if ($TenantId -and $TenantId -notmatch '^[A-Za-z0-9][A-Za-z0-9 ._\-]*$') {
+  Write-Host "Invalid tenant '$TenantId' — expected a domain (contoso.onmicrosoft.com), a tenant GUID or a saved profile name." -ForegroundColor Red
   exit 1
 }
 

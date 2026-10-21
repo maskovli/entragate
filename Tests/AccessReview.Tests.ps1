@@ -1,5 +1,7 @@
 # Tester de rene (Graph-frie) hjelperne i Access Review-modulen.
 BeforeAll {
+    # Read-GateReviewJustification delegerer til Read-GateRequiredInput (Private/UI.ps1).
+    . "$PSScriptRoot/../Private/UI.ps1"
     . "$PSScriptRoot/../Public/Invoke-GateAccessReview.ps1"
 }
 

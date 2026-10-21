@@ -83,13 +83,11 @@ function Read-GateReviewJustification {
     write. Headless sessions must supply -Justification — prompting would block.
   #>
   param([string]$Justification, [string]$Prompt = 'Justification')
-  if (-not [string]::IsNullOrWhiteSpace($Justification)) { return $Justification }
-  if (-not (Test-GateInteractiveHost)) {
-    throw 'A justification is required for access review decisions — pass -Justification when running non-interactively.'
-  }
-  $ans = Read-Host $Prompt
-  if ([string]::IsNullOrWhiteSpace($ans)) { throw 'Justification required.' }
-  return $ans
+  # Enter used to throw 'Justification required.' and, under Start-EntraGate's
+  # ErrorActionPreference = Stop, end the session mid-review. Ask again instead.
+  return (Read-GateRequiredInput -Prompt $Prompt -Value $Justification `
+            -MissingText 'A justification is required for every decision — please enter one.' `
+            -NonInteractiveText 'A justification is required for access review decisions — pass -Justification when running non-interactively.')
 }
 
 # ── Graph helpers ───────────────────────────────────────────────────────────────

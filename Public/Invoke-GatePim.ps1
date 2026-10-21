@@ -439,6 +439,25 @@ function Build-GatePimActive {
   return $list
 }
 
+function Get-GatePimPolicyFailure {
+  <#
+  .SYNOPSIS  Which PIM policy rule rejected an activation — and whether the operator can fix it inline.
+  .DESCRIPTION
+    Graph reports policy rejections as RoleAssignmentRequestPolicyValidationFailed with
+    the failed rule names in the message. Three of them only mean "input missing" — a
+    ticket number, a justification, a shorter duration — and the right response is to
+    ask for exactly that and retry the same role, not to leave the operator to start the
+    whole flow over. Returns Ticketing | Justification | Expiration | Mfa, or $null.
+  #>
+  param([string]$Message)
+  if ([string]::IsNullOrWhiteSpace($Message)) { return $null }
+  if ($Message -match 'TicketingRule')     { return 'Ticketing' }
+  if ($Message -match 'JustificationRule') { return 'Justification' }
+  if ($Message -match 'ExpirationRule')    { return 'Expiration' }
+  if ($Message -match 'MfaRule')           { return 'Mfa' }
+  return $null
+}
+
 # ── Public function ───────────────────────────────────────────────────────────
 
 function Invoke-GatePim {
@@ -529,15 +548,18 @@ function Invoke-GatePim {
       }
       if (-not $picked -or $picked.Count -eq 0) { Write-Cyber "Nothing selected." 'INFO' 'DarkGray'; return }
 
-      $rawDur = if ($Duration) { $Duration } else { Read-Host "Duration (e.g. 30m, 1h, 2h30m)" }
-      $iso    = ConvertTo-IsoDuration $rawDur
+      # Required input is asked for until it is given. Enter on "Justification" used to
+      # throw, and under Start-EntraGate's ErrorActionPreference = Stop that ended the
+      # whole session. Values passed as parameters are still validated strictly.
+      $iso           = Read-GateDuration -Value $Duration
+      $Justification = Read-GateRequiredInput -Prompt 'Justification' -Value $Justification `
+                         -MissingText 'A justification is required to activate a role — please enter one.' `
+                         -NonInteractiveText 'A justification is required to activate a role — pass -Justification when running non-interactively.'
 
-      if (-not $Justification) { $Justification = Read-Host "Justification" }
-      if ([string]::IsNullOrWhiteSpace($Justification)) { throw "Justification cannot be empty." }
-
-      if (-not $TicketSystem -and -not $TicketNumber) {
+      $interactive = Test-GateInteractiveHost
+      if (-not $TicketSystem -and -not $TicketNumber -and $interactive) {
         if ((Read-Host "Requires ticket number? (y/N)") -match '^(y|j)') {
-          $TicketSystem = Read-Host "Ticket system"
+          $TicketSystem = Read-Host "Ticket system (Enter for N/A)"
           $TicketNumber = Read-Host "Ticket number"
         }
       }
@@ -549,16 +571,46 @@ function Invoke-GatePim {
           continue
         }
         if (-not $PSCmdlet.ShouldProcess("$($item.Name) ($($item.Scope))", "Activate PIM role [$($item.Category)] for $iso")) { continue }
-        try {
-          $row = switch ($item.Category) {
-            'Directory'      { Invoke-GatePimActivateDir   -Item $item -Iso $iso -Justification $Justification -TicketSystem $TicketSystem -TicketNumber $TicketNumber }
-            'Groups'         { Invoke-GatePimActivateGroup -Item $item -Iso $iso -Justification $Justification -TicketSystem $TicketSystem -TicketNumber $TicketNumber }
-            'AzureResources' { Invoke-GatePimActivateAz   -Item $item -Iso $iso -Justification $Justification -TicketSystem $TicketSystem -TicketNumber $TicketNumber }
+
+        # A policy rejection that only means "input missing" (ticket number, justification,
+        # shorter duration) is asked for and the SAME role retried — the operator never has
+        # to redo the selection for one field. Bounded, so a rule we cannot satisfy still
+        # ends as an error. The answer carries over to the remaining roles in the batch.
+        $attempt = 0
+        while ($true) {
+          $attempt++
+          try {
+            $row = switch ($item.Category) {
+              'Directory'      { Invoke-GatePimActivateDir   -Item $item -Iso $iso -Justification $Justification -TicketSystem $TicketSystem -TicketNumber $TicketNumber }
+              'Groups'         { Invoke-GatePimActivateGroup -Item $item -Iso $iso -Justification $Justification -TicketSystem $TicketSystem -TicketNumber $TicketNumber }
+              'AzureResources' { Invoke-GatePimActivateAz   -Item $item -Iso $iso -Justification $Justification -TicketSystem $TicketSystem -TicketNumber $TicketNumber }
+            }
+            if ($row) { $summary += $row }
+            break
+          } catch {
+            $reason  = Get-GateGraphErrorMessage $_
+            $failure = Get-GatePimPolicyFailure $reason
+            if ($interactive -and $attempt -le 2 -and $failure -in @('Ticketing', 'Justification', 'Expiration')) {
+              Write-Cyber "$($item.Category): $($item.Name) → $reason" 'WARN' 'Yellow'
+              switch ($failure) {
+                'Ticketing' {
+                  $TicketSystem = Read-Host "Ticket system (Enter for N/A)"
+                  $TicketNumber = Read-GateRequiredInput -Prompt 'Ticket number' -MissingText 'This role requires a ticket number — please enter one.'
+                }
+                'Justification' {
+                  $Justification = Read-GateRequiredInput -Prompt 'Justification' -MissingText 'This role requires a justification — please enter one.'
+                }
+                'Expiration' {
+                  $iso = Read-GateDuration -Prompt 'Shorter duration (e.g. 30m, 1h) [1h]'
+                }
+              }
+              Write-Cyber "Retrying $($item.Name)..." 'INFO' 'DarkGray'
+              continue
+            }
+            $summary += [pscustomobject]@{ Category=$item.Category; Role=$item.Name; Scope=$item.Scope; Status='Error'; RequestId=$null; Requested=$iso; Error=$_.Exception.Message }
+            Write-Cyber "$($item.Category): $($item.Name) → $reason" 'ERR' 'Red'
+            break
           }
-          if ($row) { $summary += $row }
-        } catch {
-          $summary += [pscustomobject]@{ Category=$item.Category; Role=$item.Name; Scope=$item.Scope; Status='Error'; RequestId=$null; Requested=$iso; Error=$_.Exception.Message }
-          Write-Cyber "$($item.Category): $($item.Name) → $(Get-GateGraphErrorMessage $_)" 'ERR' 'Red'
         }
       }
       if ($summary.Count -gt 0) {

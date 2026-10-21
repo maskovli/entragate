@@ -6,6 +6,8 @@ BeforeAll {
 
     $script:Guid    = 'df55caf0-d133-463b-8185-15182f501a6d'
     $script:Account = 'shadm-65281@spirhed.onmicrosoft.com'
+    # Connect-GateGraph resets these on entry; give it something to reset.
+    $script:GateSession = @{}
 }
 
 Describe 'Test-GateGuid' {
@@ -192,5 +194,292 @@ Content-Type: application/json
             Should -Match 'Response status code'
         Get-GateGraphErrorMessage (New-FakeGraphError -Body 'broken { not json') |
             Should -Match 'Response status code'
+    }
+}
+
+Describe 'Remove-GateAuthRecord' {
+
+    BeforeEach {
+        $script:tmp = Join-Path ([IO.Path]::GetTempPath()) "gate-auth-$([guid]::NewGuid()).json"
+    }
+    AfterEach {
+        if (Test-Path -LiteralPath $script:tmp) { Remove-Item -LiteralPath $script:tmp -Force }
+    }
+
+    It 'Sletter en eksisterende auth-record og returnerer $true' {
+        '{"username":"a@b.c","tenantId":"x"}' | Set-Content -LiteralPath $script:tmp
+        Remove-GateAuthRecord -Path $script:tmp | Should -BeTrue
+        Test-Path -LiteralPath $script:tmp | Should -BeFalse
+    }
+    It 'Returnerer $false uten å kaste når filen mangler' {
+        $missing = Join-Path ([IO.Path]::GetTempPath()) 'gate-auth-does-not-exist.json'
+        { Remove-GateAuthRecord -Path $missing } | Should -Not -Throw
+        Remove-GateAuthRecord -Path $missing | Should -BeFalse
+    }
+}
+
+Describe 'Resolve-GateTenantId' {
+    # Discovery-dokumentet er anonymt og gir tenant-GUID i issuer. Nettverket mockes
+    # via Invoke-GateOidcDiscovery, så testene kjører offline.
+
+    It 'Slipper en GUID rett gjennom, normalisert til små bokstaver, uten nettverkskall' {
+        Mock Invoke-GateOidcDiscovery { throw 'should not be called' }
+        $r = Resolve-GateTenantId -Tenant 'DF55CAF0-D133-463B-8185-15182F501A6D'
+        $r.Status   | Should -Be 'Resolved'
+        $r.TenantId | Should -Be 'df55caf0-d133-463b-8185-15182f501a6d'
+        Should -Invoke Invoke-GateOidcDiscovery -Exactly -Times 0
+    }
+    It 'Løser et domene til tenant-GUID via issuer' {
+        Mock Invoke-GateOidcDiscovery {
+            [pscustomobject]@{ StatusCode = 200; Body = [pscustomobject]@{ issuer = 'https://login.microsoftonline.com/5633285f-092f-4734-a031-449f0e1030ad/v2.0' } }
+        }
+        $r = Resolve-GateTenantId -Tenant 'fredolsen.onmicrosoft.com'
+        $r.Status   | Should -Be 'Resolved'
+        $r.TenantId | Should -Be '5633285f-092f-4734-a031-449f0e1030ad'
+    }
+    It 'Rapporterer NotFound på AADSTS90002 (feilstavet tenant) i stedet for å kaste' {
+        Mock Invoke-GateOidcDiscovery {
+            [pscustomobject]@{ StatusCode = 400; Body = [pscustomobject]@{ error = 'invalid_tenant'; error_description = "AADSTS90002: Tenant 'x' not found." } }
+        }
+        $r = Resolve-GateTenantId -Tenant 'no-such-tenant.onmicrosoft.com'
+        $r.Status   | Should -Be 'NotFound'
+        $r.TenantId | Should -BeNullOrEmpty
+    }
+    It 'Rapporterer Unknown når nettverket feiler — kaster aldri' {
+        Mock Invoke-GateOidcDiscovery { throw [System.Net.Http.HttpRequestException]::new('offline') }
+        $r = Resolve-GateTenantId -Tenant 'spirhed.com'
+        $r.Status   | Should -Be 'Unknown'
+        $r.TenantId | Should -BeNullOrEmpty
+    }
+    It 'Rapporterer Unknown på et uventet svar' {
+        Mock Invoke-GateOidcDiscovery { [pscustomobject]@{ StatusCode = 503; Body = $null } }
+        (Resolve-GateTenantId -Tenant 'spirhed.com').Status | Should -Be 'Unknown'
+    }
+}
+
+Describe 'Get-GateLoginPlan' {
+    # Regresjonen: SDK-ens auth-record husker ÉN konto og skrives aldri om. Etter et
+    # oppdrag i tenant A gikk hver launch uten -Tenant tilbake til A, og -ForceLogin i
+    # et nytt shell fikk ikke fjernet hinten. Planen avgjør når hinten må bort og når
+    # -TenantId faktisk skal sendes.
+
+    BeforeAll {
+        $script:Rec = [pscustomobject]@{
+            Account  = 't0a-admin@customer-a.onmicrosoft.com'
+            TenantId = 'e137ca5e-2e41-4e9b-a59b-b3360f6c571b'
+        }
+        $script:OtherGuid = '5633285f-092f-4734-a031-449f0e1030ad'
+    }
+
+    Context 'Uten cached konto' {
+        It 'Går i nettleser og sender tenant som oppgitt' {
+            $p = Get-GateLoginPlan -Requested 'contoso.onmicrosoft.com' -Record $null
+            $p.ExpectBrowser | Should -BeTrue
+            $p.TenantId      | Should -Be 'contoso.onmicrosoft.com'
+            $p.RemoveRecord  | Should -BeFalse
+            $p.Reason        | Should -Be 'no-record'
+        }
+        It 'Foretrekker løst GUID over domenet' {
+            $p = Get-GateLoginPlan -Requested 'contoso.com' -Record $null -ResolvedTenantId $script:OtherGuid
+            $p.TenantId | Should -Be $script:OtherGuid
+        }
+        It 'Uten tenant: ingen -TenantId (kontovelger på common)' {
+            $p = Get-GateLoginPlan -Requested '' -Record $null
+            $p.TenantId      | Should -BeNullOrEmpty
+            $p.ExpectBrowser | Should -BeTrue
+        }
+    }
+
+    Context 'Cached konto, ingen tenant etterspurt' {
+        It 'Logger inn stille med cached konto uten å sende -TenantId' {
+            $p = Get-GateLoginPlan -Requested '' -Record $script:Rec
+            $p.ExpectBrowser | Should -BeFalse
+            $p.TenantId      | Should -BeNullOrEmpty
+            $p.RemoveRecord  | Should -BeFalse
+            $p.Reason        | Should -Be 'cached'
+        }
+    }
+
+    Context 'Cached konto som passer' {
+        It 'Samme GUID: stille, ingen -TenantId, beholder hinten' {
+            $p = Get-GateLoginPlan -Requested $script:Rec.TenantId.ToUpper() -Record $script:Rec
+            $p.ExpectBrowser | Should -BeFalse
+            $p.TenantId      | Should -BeNullOrEmpty
+            $p.RemoveRecord  | Should -BeFalse
+            $p.Reason        | Should -Be 'cached-fits'
+        }
+        It 'Kontoens eget domene: stille' {
+            $p = Get-GateLoginPlan -Requested 'customer-a.onmicrosoft.com' -Record $script:Rec
+            $p.ExpectBrowser | Should -BeFalse
+            $p.RemoveRecord  | Should -BeFalse
+        }
+        It 'Egendefinert domene løst til samme GUID: stille (ikke falsk "Opening browser")' {
+            $p = Get-GateLoginPlan -Requested 'customer-a.com' -Record $script:Rec -ResolvedTenantId $script:Rec.TenantId
+            $p.ExpectBrowser | Should -BeFalse
+            $p.TenantId      | Should -BeNullOrEmpty
+            $p.RemoveRecord  | Should -BeFalse
+        }
+    }
+
+    Context 'Tenant-bytte' {
+        It 'Annen GUID: sender GUID, fjerner hinten, nettleser' {
+            $p = Get-GateLoginPlan -Requested $script:OtherGuid.ToUpper() -Record $script:Rec
+            $p.ExpectBrowser | Should -BeTrue
+            $p.TenantId      | Should -Be $script:OtherGuid
+            $p.RemoveRecord  | Should -BeTrue
+            $p.Reason        | Should -Be 'switch-tenant'
+        }
+        It 'Domene løst til annen GUID: sender GUID og fjerner hinten' {
+            $p = Get-GateLoginPlan -Requested 'customer-b.onmicrosoft.com' -Record $script:Rec -ResolvedTenantId $script:OtherGuid
+            $p.TenantId     | Should -Be $script:OtherGuid
+            $p.RemoveRecord | Should -BeTrue
+        }
+        It 'Domene som ikke kunne løses (offline): sender som skrevet og BEHOLDER hinten' {
+            $p = Get-GateLoginPlan -Requested 'customer-b.onmicrosoft.com' -Record $script:Rec
+            $p.ExpectBrowser | Should -BeTrue
+            $p.TenantId      | Should -Be 'customer-b.onmicrosoft.com'
+            $p.RemoveRecord  | Should -BeFalse
+            $p.Reason        | Should -Be 'switch-tenant-unresolved'
+        }
+    }
+
+    Context 'Reset (-ForceLogin / [S]witch account)' {
+        It 'Fjerner alltid hinten og går i nettleser mot oppgitt tenant' {
+            $p = Get-GateLoginPlan -Requested $script:OtherGuid -Record $script:Rec -Reset
+            $p.RemoveRecord  | Should -BeTrue
+            $p.ExpectBrowser | Should -BeTrue
+            $p.TenantId      | Should -Be $script:OtherGuid
+            $p.Reason        | Should -Be 'reset'
+        }
+        It 'Fjerner hinten selv når den ville passet (ellers er ikke et bytte av konto mulig)' {
+            $p = Get-GateLoginPlan -Requested $script:Rec.TenantId -Record $script:Rec -Reset
+            $p.RemoveRecord  | Should -BeTrue
+            $p.ExpectBrowser | Should -BeTrue
+        }
+        It 'Uten tenant: ingen -TenantId, kontovelger på common' {
+            $p = Get-GateLoginPlan -Requested '' -Record $script:Rec -Reset
+            $p.TenantId     | Should -BeNullOrEmpty
+            $p.RemoveRecord | Should -BeTrue
+        }
+    }
+}
+
+Describe 'Connect-GateGraph — UPN oppgitt som tenant' {
+    It 'Avviser en UPN og foreslår domenet etter @' {
+        { Connect-GateGraph -TenantId 'admin-12345@fredolsen.onmicrosoft.com' } |
+            Should -Throw -ExpectedMessage '*fredolsen.onmicrosoft.com) or the tenant GUID*'
+    }
+}
+
+Describe 'Invoke-GateGraphLogin — hele veien fram til Connect-MgGraph, med SDK-en mocket' {
+    # Kjører den faktiske innloggingsfunksjonen mot en auth-record i en temp-fil, med
+    # Graph SDK-cmdletene erstattet av stubber. Verifiserer at planen faktisk blir
+    # HANDLING: riktig -TenantId til Connect-MgGraph, hinten fjernet før/etter, og at
+    # en ukjent tenant stopper før nettleseren.
+
+    BeforeAll {
+        # Stubber for SDK-cmdletene (finnes ikke i testprosessen); mockes per test.
+        # Avanserte funksjoner (CmdletBinding), slik at -ErrorAction fra produksjonskoden
+        # binder og oppfører seg som mot ekte cmdleter.
+        function Connect-MgGraph       { [CmdletBinding()] param($Scopes, $NoWelcome, $ContextScope, $TenantId) }
+        function Get-MgContext         { [CmdletBinding()] param() $null }
+        function Disconnect-MgGraph    { [CmdletBinding()] param() }
+        function Get-AzContext         { [CmdletBinding()] param() $null }
+        function Invoke-MgGraphRequest { [CmdletBinding()] param($Method, $Uri, $OutputType) }
+
+        $script:RecordA = @{
+            username = 't0a-admin@customer-a.onmicrosoft.com'
+            tenantId = 'e137ca5e-2e41-4e9b-a59b-b3360f6c571b'
+            clientId = '14d82eec-204b-4c2f-b7e8-296a70dab67e'
+        }
+        $script:TenantB = '5633285f-092f-4734-a031-449f0e1030ad'
+    }
+
+    BeforeEach {
+        $script:GateSession = @{}
+        $script:tmpRecord   = Join-Path ([IO.Path]::GetTempPath()) "gate-authrecord-$([guid]::NewGuid()).json"
+        $script:RecordA | ConvertTo-Json | Set-Content -LiteralPath $script:tmpRecord
+        $script:connectCalls = @()
+
+        Mock Get-GateAuthRecordPath   { $script:tmpRecord }
+        Mock Test-GateInteractiveHost { $true }
+        Mock Invoke-MgGraphRequest    { [pscustomobject]@{ id = 'me-object-id' } }
+        Mock Connect-MgGraph {
+            $script:connectCalls += [pscustomobject]@{
+                TenantId              = $TenantId
+                RecordExistedAtConnect = (Test-Path -LiteralPath $script:tmpRecord)
+            }
+        }
+    }
+    AfterEach {
+        if (Test-Path -LiteralPath $script:tmpRecord) { Remove-Item -LiteralPath $script:tmpRecord -Force }
+    }
+
+    It 'Bytte til annen tenant (domene): løser GUID, fjerner den gamle hinten FØR Connect-MgGraph og sender GUID-en' {
+        Mock Invoke-GateOidcDiscovery {
+            [pscustomobject]@{ StatusCode = 200; Body = [pscustomobject]@{ issuer = "https://login.microsoftonline.com/$($script:TenantB)/v2.0" } }
+        }
+        Mock Get-MgContext { [pscustomobject]@{ Account = 'admin@customer-b.onmicrosoft.com'; TenantId = $script:TenantB } }
+
+        Invoke-GateGraphLogin -TenantId 'customer-b.onmicrosoft.com'
+
+        $script:connectCalls.Count                    | Should -Be 1
+        $script:connectCalls[0].TenantId              | Should -Be $script:TenantB
+        $script:connectCalls[0].RecordExistedAtConnect | Should -BeFalse
+        $script:GateSession.GraphConnected            | Should -BeTrue
+        $script:GateSession.CachedUserId              | Should -Be 'me-object-id'
+    }
+
+    It 'Ingen tenant, cached konto logger inn stille: ingen -TenantId, hinten beholdes' {
+        Mock Invoke-GateOidcDiscovery { throw 'no network call expected' }
+        Mock Get-MgContext { [pscustomobject]@{ Account = $script:RecordA.username; TenantId = $script:RecordA.tenantId } }
+
+        Invoke-GateGraphLogin
+
+        $script:connectCalls[0].TenantId | Should -BeNullOrEmpty
+        Test-Path -LiteralPath $script:tmpRecord | Should -BeTrue
+        Should -Invoke Invoke-GateOidcDiscovery -Exactly -Times 0
+    }
+
+    It 'Ingen tenant, men operatøren endte som en ANNEN konto i nettleseren: hinten fjernes etterpå' {
+        Mock Get-MgContext { [pscustomobject]@{ Account = 'someone-else@customer-b.onmicrosoft.com'; TenantId = $script:TenantB } }
+
+        Invoke-GateGraphLogin
+
+        $script:connectCalls[0].RecordExistedAtConnect | Should -BeTrue   # stille forsøk fikk sjansen først
+        Test-Path -LiteralPath $script:tmpRecord        | Should -BeFalse  # men den stale hinten er borte nå
+    }
+
+    It 'Reset i et nytt shell: Disconnect-MgGraph kaster, hinten fjernes likevel før Connect-MgGraph' {
+        # Den ekte cmdleten rapporterer feilen som en cmdlet-feil (respekterer -ErrorAction),
+        # ikke som et script-terminerende throw — mocken må gjøre det samme.
+        Mock Disconnect-MgGraph { Write-Error 'No application to sign out from.' }
+        Mock Get-MgContext { [pscustomobject]@{ Account = 'picked@customer-b.onmicrosoft.com'; TenantId = $script:TenantB } }
+
+        Invoke-GateGraphLogin -Reset
+
+        $script:connectCalls.Count                     | Should -Be 1
+        $script:connectCalls[0].TenantId               | Should -BeNullOrEmpty   # kontovelger på common
+        $script:connectCalls[0].RecordExistedAtConnect | Should -BeFalse
+    }
+
+    It 'Feilstavet tenant stopper med AADSTS90002 før noen nettleser åpnes' {
+        Mock Invoke-GateOidcDiscovery {
+            [pscustomobject]@{ StatusCode = 400; Body = [pscustomobject]@{ error = 'invalid_tenant'; error_description = 'AADSTS90002: Tenant not found.' } }
+        }
+
+        { Invoke-GateGraphLogin -TenantId 'custmer-b.onmicrosoft.com' } | Should -Throw '*AADSTS90002*'
+        Should -Invoke Connect-MgGraph -Exactly -Times 0
+        Test-Path -LiteralPath $script:tmpRecord | Should -BeTrue
+    }
+
+    It 'Domene som ikke kan løses (offline): sender domenet som skrevet og beholder hinten' {
+        Mock Invoke-GateOidcDiscovery { throw [System.Net.Http.HttpRequestException]::new('offline') }
+        Mock Get-MgContext { [pscustomobject]@{ Account = $script:RecordA.username; TenantId = $script:RecordA.tenantId } }
+
+        Invoke-GateGraphLogin -TenantId 'customer-b.onmicrosoft.com'
+
+        $script:connectCalls[0].TenantId               | Should -Be 'customer-b.onmicrosoft.com'
+        $script:connectCalls[0].RecordExistedAtConnect | Should -BeTrue
     }
 }

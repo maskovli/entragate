@@ -193,6 +193,18 @@ function Get-GateVerifiedDomains {
   }
 }
 
+function Get-GateAuthRecordPath {
+  <#
+  .SYNOPSIS  Where the Graph SDK keeps its cached account hint (mg.authrecord.json).
+  .DESCRIPTION
+    Mirrors Constants.AuthRecordPath in Microsoft.Graph.Authentication:
+    <user profile>/.mg/mg.authrecord.json on every platform ($HOME is the profile on
+    Windows too). One resolver so reading, staleness checks and removal can never
+    disagree about which file they mean.
+  #>
+  return (Join-Path $HOME '.mg/mg.authrecord.json')
+}
+
 function Get-GateAuthRecord {
   <#
   .SYNOPSIS  The account the Graph SDK has cached on disk, or $null.
@@ -204,7 +216,7 @@ function Get-GateAuthRecord {
     This is an SDK implementation detail, so it is treated purely as a hint: any
     problem reading it returns $null and the normal code path still runs.
   #>
-  param([string]$Path = (Join-Path $HOME '.mg/mg.authrecord.json'))
+  param([string]$Path = (Get-GateAuthRecordPath))
   try {
     if (-not (Test-Path -LiteralPath $Path)) { return $null }
     $raw = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop
@@ -218,20 +230,176 @@ function Get-GateAuthRecord {
   }
 }
 
+function Remove-GateAuthRecord {
+  <#
+  .SYNOPSIS  Drop the Graph SDK's cached account hint so the next sign-in is recorded afresh.
+  .DESCRIPTION
+    The SDK writes mg.authrecord.json ONLY when the file does not exist yet (the first
+    interactive sign-in). When it exists it is handed to Azure.Identity verbatim and is
+    never rewritten — not when -TenantId points at another tenant, not when the operator
+    picks a different account in the browser. (Verified against Microsoft.Graph.
+    Authentication 2.26.1, AuthenticationHelpers.GetInteractiveBrowserCredentialAsync.)
+    So the hint left behind by one customer engagement drags every later launch back to
+    that tenant until the file goes away. Disconnect-MgGraph does delete it, but only in
+    a process that is already connected — in a fresh one it throws "No application to
+    sign out from" before it gets that far, which is why -ForceLogin alone could never
+    recover from a stale hint.
+    Only the hint is removed; the tokens themselves stay in the OS token cache.
+    Never throws: $true when a file was removed, $false otherwise.
+  #>
+  [CmdletBinding(SupportsShouldProcess)]
+  param([string]$Path = (Get-GateAuthRecordPath))
+  try {
+    if (-not (Test-Path -LiteralPath $Path)) { return $false }
+    if (-not $PSCmdlet.ShouldProcess($Path, 'Remove cached Graph account hint')) { return $false }
+    Remove-Item -LiteralPath $Path -Force -ErrorAction Stop
+    Write-Verbose "Remove-GateAuthRecord: removed $Path"
+    return $true
+  } catch {
+    Write-Verbose "Remove-GateAuthRecord: could not remove $Path ($($_.Exception.Message))"
+    return $false
+  }
+}
+
+function Invoke-GateOidcDiscovery {
+  <#
+  .SYNOPSIS  Anonymous OpenID discovery for a tenant — HTTP status plus parsed body.
+  .DESCRIPTION
+    Kept as its own function so Resolve-GateTenantId can be unit-tested with the network
+    mocked. No credentials are involved: the discovery document is public.
+  #>
+  param([Parameter(Mandatory)][string]$Tenant)
+  $uri  = "https://login.microsoftonline.com/$([uri]::EscapeDataString($Tenant))/v2.0/.well-known/openid-configuration"
+  $resp = Invoke-WebRequest -Uri $uri -Method GET -SkipHttpErrorCheck -TimeoutSec 10 -ErrorAction Stop
+  $body = $null
+  try { $body = $resp.Content | ConvertFrom-Json -ErrorAction Stop }
+  catch { Write-Verbose "Invoke-GateOidcDiscovery: non-JSON reply for '$Tenant'." }
+  return [pscustomobject]@{ StatusCode = [int]$resp.StatusCode; Body = $body }
+}
+
+function Resolve-GateTenantId {
+  <#
+  .SYNOPSIS  Turn a tenant given as GUID or domain into the tenant GUID — without signing in.
+  .DESCRIPTION
+    -TenantId accepts a domain, but the SDK's cached account hint and Get-MgContext only
+    carry GUIDs, so a domain can never be compared to them directly. The tenant's OpenID
+    discovery document is anonymous and carries the GUID in its issuer: one unauthenticated
+    GET that works for onmicrosoft.com and custom verified domains alike, and doubles as a
+    "does this tenant exist" check — a mistyped domain fails here with AADSTS90002 instead
+    of in a browser flow that blocks for two minutes.
+    Status is Resolved (TenantId set), NotFound (no such tenant) or Unknown (offline or an
+    unexpected reply). Callers must fall back on Unknown, never fail.
+  #>
+  param([Parameter(Mandatory)][string]$Tenant)
+  $Tenant = $Tenant.Trim()
+  if (Test-GateGuid $Tenant) {
+    return [pscustomobject]@{ TenantId = $Tenant.ToLowerInvariant(); Status = 'Resolved' }
+  }
+  try {
+    $r = Invoke-GateOidcDiscovery -Tenant $Tenant
+  } catch {
+    Write-Verbose "Resolve-GateTenantId: discovery for '$Tenant' failed ($($_.Exception.Message))."
+    return [pscustomobject]@{ TenantId = $null; Status = 'Unknown' }
+  }
+  if ($r.StatusCode -eq 200 -and "$($r.Body.issuer)" -match '/([0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12})/') {
+    return [pscustomobject]@{ TenantId = $Matches[1].ToLowerInvariant(); Status = 'Resolved' }
+  }
+  if ($r.StatusCode -eq 400 -and ("$($r.Body.error)" -eq 'invalid_tenant' -or "$($r.Body.error_description)" -match 'AADSTS90002')) {
+    return [pscustomobject]@{ TenantId = $null; Status = 'NotFound' }
+  }
+  Write-Verbose "Resolve-GateTenantId: unexpected discovery reply for '$Tenant' (HTTP $($r.StatusCode))."
+  return [pscustomobject]@{ TenantId = $null; Status = 'Unknown' }
+}
+
+function Get-GateLoginPlan {
+  <#
+  .SYNOPSIS  Decide, before Connect-MgGraph blocks, how a sign-in must be run.
+  .DESCRIPTION
+    Pure function so the tenant-switch rules are unit-testable without a Graph SDK.
+    Inputs: the requested tenant (GUID, domain or empty), the SDK's cached account hint
+    (Get-GateAuthRecord, or $null), that request resolved to a GUID when possible
+    (Resolve-GateTenantId), and whether this is a forced re-login.
+      TenantId      what to pass to Connect-MgGraph, or $null to let the cached account
+                    sign in silently. Passing a tenant the cached account already belongs
+                    to makes MSAL drop the cached token and go interactive, so it is set
+                    only when we are actually moving tenant.
+      RemoveRecord  $true when the cached hint must be deleted BEFORE connecting. The SDK
+                    records an account only on a sign-in that starts without a hint, so
+                    this is what makes the tenant we are about to sign in to the one that
+                    is remembered next time — and what makes a reset real in a fresh
+                    process. Set only on a CERTAIN mismatch (a differing GUID, given or
+                    resolved); an unresolved domain keeps the hint and behaves as before.
+      ExpectBrowser $true when interactive sign-in is unavoidable.
+      Reason        short tag for messages and tests.
+  #>
+  param(
+    [string]   $Requested,
+    [psobject] $Record,
+    [string]   $ResolvedTenantId,
+    [switch]   $Reset
+  )
+  $Requested = "$Requested".Trim()
+  $target = if ($ResolvedTenantId) { $ResolvedTenantId } elseif ($Requested) { $Requested } else { $null }
+  $plan = [pscustomobject]@{ TenantId = $null; RemoveRecord = $false; ExpectBrowser = $true; Reason = '' }
+
+  if ($Reset) {
+    # A reset must re-authenticate from a clean account picker and record whatever the
+    # operator chooses — so the old hint always goes.
+    $plan.TenantId = $target; $plan.RemoveRecord = $true; $plan.Reason = 'reset'
+    return $plan
+  }
+  if (-not $Record) {
+    $plan.TenantId = $target; $plan.Reason = 'no-record'
+    return $plan
+  }
+  if (-not $Requested) {
+    # Silent SSO to whatever the SDK has on file. By design — but the caller must SAY
+    # which tenant that is, since a stale hint is exactly how launches end up at the
+    # previous customer.
+    $plan.ExpectBrowser = $false; $plan.Reason = 'cached'
+    return $plan
+  }
+
+  $fits = Test-GateTenantMatch -Requested $Requested -ContextTenantId $Record.TenantId -Account $Record.Account
+  if (-not $fits -and $ResolvedTenantId) { $fits = ($ResolvedTenantId -ieq [string]$Record.TenantId) }
+  if ($fits) {
+    $plan.ExpectBrowser = $false; $plan.Reason = 'cached-fits'
+    return $plan
+  }
+
+  # Mismatch. Certain when we hold a GUID for the request (given, or resolved from the
+  # domain); then the stale hint is dropped so this sign-in becomes the remembered one.
+  # A guest account is deliberately treated the same way: one browser hop per tenant
+  # switch is predictable, silently landing in the wrong tenant is not.
+  $requestedGuid = if (Test-GateGuid $Requested) { $Requested.ToLowerInvariant() } elseif ($ResolvedTenantId) { $ResolvedTenantId } else { $null }
+  if ($requestedGuid) {
+    $plan.TenantId = $requestedGuid; $plan.RemoveRecord = $true; $plan.Reason = 'switch-tenant'
+  } else {
+    $plan.TenantId = $Requested; $plan.Reason = 'switch-tenant-unresolved'
+  }
+  return $plan
+}
+
 function Invoke-GateGraphLogin {
   <# .SYNOPSIS  Sign in to Microsoft Graph.
      Without -Reset, this reuses the persistent CurrentUser token cache SILENTLY
      (no browser) when a valid token exists, and opens the browser only on a cache
      miss — that is what gives cross-session single sign-on. With -Reset (switch
-     account / forced re-login), the cached session and persistent token cache are
-     cleared first so the next sign-in truly re-authenticates. #>
+     account / forced re-login), the cached session, the persistent token cache and
+     the SDK's account hint are cleared first so the next sign-in truly re-authenticates.
+     The SDK remembers exactly ONE account (mg.authrecord.json) and never updates it on
+     its own, so this function also decides when that hint is stale and has to go —
+     see Get-GateLoginPlan and Remove-GateAuthRecord. #>
   param([string]$TenantId, [switch]$Reset)
+
+  $TenantId = "$TenantId".Trim()
 
   if ($Reset) {
     # Disconnect-MgGraph removes the cached account for the current context scope — it
     # is the supported way to clear the persistent CurrentUser token cache. (There is
     # NO Clear-MgContext cmdlet in the Graph SDK; the previous guarded call silently
-    # no-op'd, so switch-account did not actually purge the cache.)
+    # no-op'd, so switch-account did not actually purge the cache.) In a fresh process
+    # it throws before deleting the account hint; the plan below removes that explicitly.
     if (Get-Command Disconnect-MgGraph -ErrorAction SilentlyContinue) {
       Disconnect-MgGraph -ErrorAction SilentlyContinue | Out-Null
     }
@@ -255,17 +423,32 @@ function Invoke-GateGraphLogin {
     ContextScope = 'CurrentUser'
   }
 
-  # Only pin -TenantId when we actually need to move tenant. Passing it when the
-  # cached account already belongs to that tenant makes MSAL discard the cached
-  # token and go interactive, which is the whole 2-minute stall below.
-  $cached      = Get-GateAuthRecord
-  $cachedFits  = $cached -and (Test-GateTenantMatch -Requested $TenantId `
-                                -ContextTenantId $cached.TenantId -Account $cached.Account)
-  if ($TenantId -and -not $cachedFits) { $connArgs.TenantId = $TenantId }
+  # What the SDK will try first: the ONE account it has on file. Only a hint — and a
+  # stale one (last sign-in was at another customer) drags every launch back there.
+  $cached = Get-GateAuthRecord
+
+  # A domain-form tenant cannot be compared with the GUID in that hint. Resolve it (one
+  # anonymous discovery call) only when the cheap account-domain check fails, so the
+  # common case costs nothing — and a mistyped tenant fails HERE, not in a browser flow
+  # that blocks for two minutes.
+  $resolved = $null
+  if ($TenantId -and -not (Test-GateGuid $TenantId)) {
+    $cheapFit = $cached -and (Test-GateTenantMatch -Requested $TenantId -ContextTenantId $cached.TenantId -Account $cached.Account)
+    if (-not $cheapFit) {
+      $res = Resolve-GateTenantId -Tenant $TenantId
+      if ($res.Status -eq 'NotFound') {
+        throw "Tenant '$TenantId' was not found (AADSTS90002). Check the spelling, or pass the tenant GUID."
+      }
+      if ($res.Status -eq 'Resolved') { $resolved = $res.TenantId }
+    }
+  }
+
+  $plan = Get-GateLoginPlan -Requested $TenantId -Record $cached -ResolvedTenantId $resolved -Reset:$Reset
+  if ($plan.TenantId) { $connArgs.TenantId = $plan.TenantId }
 
   # Predict whether a browser is unavoidable so we can warn first (TTY) or fail
   # fast instead of blocking (no TTY). Reset always re-authenticates.
-  $expectBrowser  = [bool]$Reset -or -not $cachedFits
+  $expectBrowser  = [bool]$plan.ExpectBrowser
   $canPromptHuman = Test-GateInteractiveHost
 
   if ($expectBrowser -and -not $canPromptHuman) {
@@ -276,18 +459,31 @@ function Invoke-GateGraphLogin {
            '(ContextScope CurrentUser) and later headless runs reuse it silently.')
   }
 
+  if ($plan.RemoveRecord) {
+    if ($cached -and $plan.Reason -eq 'switch-tenant') {
+      $shown = if ($resolved -and $resolved -ine $TenantId) { "$TenantId ($resolved)" } else { $TenantId }
+      Write-Cyber "Cached sign-in is $($cached.Account) (tenant $($cached.TenantId)) — switching to $shown." 'INFO' 'DarkGray'
+    }
+    # Without this the SDK keeps the old account on file and every later launch without
+    # -Tenant goes back to it. Removing the hint makes THIS sign-in the remembered one.
+    Remove-GateAuthRecord | Out-Null
+  }
+
   # Reuses the cached token silently when valid; otherwise interactive browser auth
   # (authorization code + PKCE). Device code is intentionally not used: it is a common
   # phishing vector, and Microsoft recommends blocking it tenant-wide via Conditional Access.
   if ($expectBrowser) {
-    Write-Cyber "Opening browser for sign-in$(if ($TenantId) { " — tenant $TenantId" })..." 'AUTH' 'Yellow'
+    Write-Cyber "Opening browser for sign-in$(if ($connArgs.TenantId) { " — tenant $($connArgs.TenantId)" })..." 'AUTH' 'Yellow'
     Write-Cyber 'Complete sign-in in the browser. MSAL waits about 2 minutes, then gives up.' 'INFO' 'DarkGray'
   } else {
     # A cached ACCOUNT does not guarantee a usable refresh token: a sign-in-frequency
     # Conditional Access policy (or a revoked/expired token) makes MSAL fall back to the
-    # browser anyway. So do not claim reuse before it has actually happened.
-    Write-Cyber "Signing in as $($cached.Account) (cached token)..." 'AUTH' 'Yellow'
-    if (-not $canPromptHuman) {
+    # browser anyway. So do not claim reuse before it has actually happened — and name
+    # the tenant, so a stale hint is recognisable before the browser opens.
+    Write-Cyber "Signing in as $($cached.Account) (cached token, tenant $($cached.TenantId))..." 'AUTH' 'Yellow'
+    if ($canPromptHuman) {
+      Write-Cyber 'Wrong tenant? Ctrl+C, then: gate -Tenant <profile, domain or GUID>   ·   gate -ForceLogin to pick another account' 'INFO' 'DarkGray'
+    } else {
       Write-Cyber 'If this stalls, the cached token expired and needs an interactive sign-in.' 'INFO' 'DarkGray'
     }
   }
@@ -327,6 +523,16 @@ function Invoke-GateGraphLogin {
           -Uri 'https://graph.microsoft.com/v1.0/me?$select=id'
   Write-Cyber "Signed in as: $($ctx.Account)" 'OK' 'Green'
 
+  # The SDK never updates its hint. If we ended up as a DIFFERENT account than the hint
+  # named (silent reuse failed and another account was picked in the browser), the hint
+  # is stale now: drop it so the next launch records this account instead of trying the
+  # old one first. The same account in another tenant (a guest) is left alone.
+  if ($cached -and $cached.Account -and $ctx.Account -and ($ctx.Account -ine [string]$cached.Account) -and (Test-Path -LiteralPath (Get-GateAuthRecordPath))) {
+    if (Remove-GateAuthRecord) {
+      Write-Cyber "Cached account hint named $($cached.Account); dropped. The next launch opens the browser once, then remembers $($ctx.Account)." 'INFO' 'DarkGray'
+    }
+  }
+
   # Reset cached state
   $script:GateSession.GraphConnected   = $true
   $script:GateSession.CachedTenantName = $null
@@ -346,6 +552,13 @@ function Connect-GateGraph {
     [string] $TenantId,
     [switch] $ForceLogin
   )
+
+  # A UPN is not a tenant. Catch it here, before it can look like a tenant mismatch or
+  # be handed to Connect-MgGraph as an authority that can never resolve.
+  if ($TenantId -match '@') {
+    throw ("'-TenantId $TenantId' looks like a user principal name. Pass the tenant instead: " +
+           "the domain after '@' ($(($TenantId -split '@')[-1])) or the tenant GUID.")
+  }
 
   # Reset per-session caches
   $script:GateSession.CachedTenantName = $null

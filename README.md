@@ -68,14 +68,17 @@ resolves how the module is actually installed and does the right thing:
 
 After an update, start a new pwsh or run `Import-Module EntraGate -Force`.
 
-Startup reuses the cached sign-in silently, so a relaunch takes a couple of seconds and
-never prompts. A browser opens only on first sign-in, on `-ForceLogin`, or when you ask
-for a tenant other than the one already signed in.
+Startup reuses the cached sign-in silently, so a relaunch takes a couple of seconds. Once
+you have saved tenant profiles, an interactive launch without `-Tenant` first asks which
+tenant to open (Enter takes the cached sign-in, which needs no browser). A browser opens
+only on first sign-in, on `-ForceLogin`, or when you ask for a tenant other than the one
+already signed in.
 
 `entragate` and `gate` are both aliases for `Start-EntraGate`.
 
 ```powershell
-entragate                                    # reuse whatever tenant is signed in (fastest)
+entragate                                    # pick a saved profile; Enter = the cached sign-in (fastest)
+entragate -Tenant Contoso                    # a saved profile, by name (its domain or GUID also match)
 entragate -TenantId contoso.onmicrosoft.com  # target a specific tenant (domain or GUID)
 entragate -ForceLogin                        # force re-authentication / switch identity
 entragate -NoDashboard                       # straight to the menu, skip counters (~1.5s)
@@ -128,6 +131,31 @@ different path. A malformed file is reported once and ignored, never fatal.
 | `dashboardBudgetSeconds` | `25` | Upper bound on dashboard collection |
 | `includeReviews` | `true` | Include the access-review scan on the dashboard |
 | `azureSubscriptionId` | *unset* | Subscription passed to `Connect-AzAccount`, which skips Az's tenant/subscription picker. Unset means Azure asks |
+| `name` | *unset* | How you refer to the tenant. Suggested as the profile name when EntraGate offers to save the tenant (see below) |
+
+### Tenant profiles
+
+EntraGate remembers the tenants you sign in to, in `~/.entragate/profiles.json` (override
+the path with `ENTRAGATE_PROFILES`): a name, the tenant GUID, its primary domain and the
+account you used last. EntraGate writes that file itself — your own settings belong in
+`config.json`, not there. Nothing in it is a secret.
+
+- **Startup picker** — an interactive launch without `-Tenant` lists the saved profiles.
+  Enter takes the profile the cached sign-in belongs to (no browser); any other choice
+  signs in to that tenant with one browser hop. `N` opens a tenant that has no profile,
+  `M` renames or removes profiles, `Q` quits.
+- **New tenant** — after signing in to a tenant that has no profile, EntraGate asks once
+  whether to save it, suggesting the tenant's display name (or `name` from `config.json`).
+  Answer `n` and it will not ask again for that tenant; add it later from the picker's
+  `M  Manage profiles` → `A  Add current tenant`.
+- **`-Tenant <name>`** — a profile name works wherever a domain or GUID does and is
+  resolved to the tenant GUID before sign-in: `gate -Tenant Contoso`.
+- **Change tenant** — menu `T` picks another profile (or another tenant) and restarts the
+  session against it, with a fresh sign-in pinned to that tenant. Picking the tenant you
+  are already in does nothing.
+
+Scripted and headless runs never see the picker or the question: without `-Tenant` they
+use the cached sign-in exactly as before.
 
 ### Azure Resources PIM
 
@@ -207,6 +235,7 @@ EntraGate/
 ├── Private/
 │   ├── Auth.ps1             # Shared auth: Connect-GateGraph, Connect-GateAzure
 │   ├── Config.ps1           # Tenant-aware settings (~/.entragate/config.json)
+│   ├── Profiles.ps1         # Saved tenant profiles (~/.entragate/profiles.json): picker, save prompt, change tenant
 │   ├── Dashboard.ps1        # Dashboard counters (bounded, progress-reporting)
 │   ├── UI.ps1               # Banners, Write-Cyber, Select-GateItems
 │   ├── Duration.ps1         # ISO 8601 duration parsing
@@ -222,6 +251,7 @@ EntraGate/
 ├── tools/
 │   ├── Install-EntraGate.ps1      # Link/copy the module into the user module path
 │   └── Start-EntraGateSession.ps1 # Launch a session in a dedicated terminal window
+├── workbooks/               # Azure Monitor workbooks (pim-activation-monitor: PIM activations by role tier, country, IP)
 └── _standalone/             # Original standalone scripts (reference)
 ```
 
@@ -238,7 +268,14 @@ silent timeout that looks exactly like a hang. If it does time out, you get an
 explanation instead of a bare failure. Device code is deliberately not offered: it is a
 common phishing vector and Microsoft recommends blocking it via Conditional Access.
 
-`-TenantId` accepts a GUID or a domain. A domain is matched against the signed-in
+The Graph SDK remembers one account between launches. EntraGate keeps that hint pointed
+at the tenant you last asked for: a plain `gate` reuses it (and tells you which tenant
+that is), `gate -TenantId <other>` switches and makes the new tenant the remembered one,
+and `-ForceLogin` always starts from a clean account picker. A mistyped tenant fails
+immediately with AADSTS90002 instead of opening a browser.
+
+`-TenantId` accepts a GUID, a domain, or the name of a saved profile (resolved to the
+tenant GUID before sign-in). A domain is matched against the signed-in
 account's domain and, failing that, the tenant's verified domains — so asking for
 `contoso.onmicrosoft.com` while already signed in there does **not** trigger a re-login.
 When the tenant genuinely differs, EntraGate asks whether to switch or continue.

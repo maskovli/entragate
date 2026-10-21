@@ -42,6 +42,9 @@ Describe 'ConvertTo-GateConfigTable' {
         $t.BreakGlassPrefix         | Should -Be 'p'
         $t.DashboardBudgetSeconds   | Should -Be 42
     }
+    It 'Mapper "name" til Name, så et lagret tenant-profilnavn kan hentes fra config' {
+        (ConvertTo-GateConfigTable ([pscustomobject]@{ name = 'Contoso' })).Name | Should -Be 'Contoso'
+    }
     It 'Forkaster ukjente nøkler, så en skrivefeil ikke blir en stille innstilling' {
         $t = ConvertTo-GateConfigTable ([pscustomobject]@{ breakGlassPrefx = 'typo'; _comment = 'x' })
         $t.Keys | Should -Not -Contain 'breakGlassPrefx'
@@ -99,6 +102,7 @@ Describe 'Get-GateConfig' {
         $c.BreakGlassExclusionGroup | Should -Be 'CA-Exclude-BreakGlass'
         $c.BreakGlassPrefix         | Should -Be 'breakglass'
         $c.BreakGlassCount          | Should -Be 2
+        $c.Name                     | Should -BeNullOrEmpty
     }
 
     It 'Defaults inneholder ingen kundespesifikke navn' {

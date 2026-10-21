@@ -9,14 +9,16 @@ Opens an interactive **EntraGate** session against a chosen Entra tenant in a **
 
 ## Inputs
 
-- **Tenant** (optional argument): a domain such as `contoso.onmicrosoft.com`, or a tenant GUID.
+- **Tenant** (optional argument): a domain such as `contoso.onmicrosoft.com`, a tenant GUID,
+  or the name of a saved EntraGate profile (`~/.entragate/profiles.json`; quote names with spaces).
   - If the user gave an argument with the slash command, use it verbatim.
-  - If **no** argument was given, pass **no** `-TenantId` at all. EntraGate then reuses
-    the cached sign-in (silent SSO, ~2s to the dashboard). Do **not** substitute a
-    default tenant: pinning a tenant that differs from the cached account forces an
-    interactive browser round-trip, and MSAL's browser flow blocks for ~120s before
-    giving up silently. Say in your reply which tenant it signed in to.
-  - Reject anything that is not a domain/GUID shape (`^[A-Za-z0-9][A-Za-z0-9.\-]*$`); ask for a valid tenant instead of launching.
+  - If **no** argument was given, pass **no** `-TenantId` at all. EntraGate then shows its
+    saved tenant profiles in the window — Enter takes the cached sign-in (silent SSO, ~2s
+    to the dashboard) — or, with no profiles saved yet, reuses the cached sign-in directly.
+    Do **not** substitute a default tenant: pinning a tenant that differs from the cached
+    account forces an interactive browser round-trip, and MSAL's browser flow blocks for
+    ~120s before giving up silently. Say in your reply which tenant it signed in to.
+  - Reject anything that is not a domain, GUID or profile-name shape (`^[A-Za-z0-9][A-Za-z0-9 ._\-]*$`); ask for a valid tenant instead of launching.
 
 - **Terminal** (optional): which terminal app to open the session in.
   - If the user does **not** specify a terminal, default to **Ghostty**.
@@ -63,7 +65,7 @@ Opens an interactive **EntraGate** session against a chosen Entra tenant in a **
 5. Tell the user, concisely:
    - A new terminal window has opened (mention the tenant only if one was requested, and which terminal if it wasn't the default Ghostty).
    - A cached sign-in is reused silently (~2s to the dashboard). Only a first sign-in, a `-ForceLogin`, or a different requested tenant pops a **browser** (no device code) — and that browser flow must be completed within ~2 minutes or MSAL gives up.
-   - In the window: menu **1** = PIM activation (Directory · Groups · Azure), **3** = break-glass, **9** = switch account / disconnect.
+   - In the window: menu **1** = PIM activation (Directory · Groups · Azure), **3** = break-glass, **T** = change tenant (saved profiles), **9** = switch account / disconnect.
    - To force a fresh login (e.g. switching identity/tenant), re-run with `-ForceLogin`, or use **[S] Switch** in menu 9.
 
 ## Notes

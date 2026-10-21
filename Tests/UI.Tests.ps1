@@ -4,6 +4,10 @@
 
 BeforeAll {
     function Write-Cyber { param($Text, $Tag, $Color) }
+    # Prompt-hjelperne bruker Test-GateInteractiveHost (Auth.ps1) og ConvertTo-IsoDuration
+    # (Duration.ps1); stubb den første, last den andre, så testene kjører uten Graph SDK.
+    function Test-GateInteractiveHost { $true }
+    . "$PSScriptRoot/../Private/Duration.ps1"
     . "$PSScriptRoot/../Private/UI.ps1"
     $script:ansi = "`e[38;5;46m"
     $script:res  = "`e[0m"
@@ -112,5 +116,54 @@ Describe 'Show-GateHeader' {
         $lines = Get-HeaderLines @{ Width = 80; Account = 'a@b.c'; TenantName = 'X'; TenantId = 'tid-123' }
         @($lines).Count | Should -BeGreaterThan 5
         ($lines -join "`n") | Should -Match 'Account'
+    }
+}
+
+Describe 'Read-GateRequiredInput' {
+    # Enter på et påkrevd felt kastet før — og med ErrorActionPreference = Stop i
+    # Start-EntraGate tok det hele sesjonen: innlogging, dashboard og rollevalg måtte
+    # gjøres om for én manglende justification. Nå spørres det igjen.
+
+    It 'Returnerer verdien som er gitt (trimmet) uten å spørre' {
+        Mock Read-Host { throw 'should not prompt' }
+        Read-GateRequiredInput -Prompt 'Justification' -Value ' Change 1234 ' | Should -Be 'Change 1234'
+        Should -Invoke Read-Host -Exactly -Times 0
+    }
+    It 'Spør igjen til noe er skrevet inn, med beskjed for hvert tomme svar' {
+        $script:answers = [System.Collections.Queue]::new([object[]]@('', '   ', ' Change 1234 '))
+        Mock Read-Host { $script:answers.Dequeue() }
+        Mock Write-Cyber { }
+        Read-GateRequiredInput -Prompt 'Justification' -MissingText 'needed' | Should -Be 'Change 1234'
+        Should -Invoke Read-Host  -Exactly -Times 3
+        Should -Invoke Write-Cyber -Exactly -Times 2 -ParameterFilter { $Text -eq 'needed' -and $Tag -eq 'WARN' }
+    }
+    It 'Kaster med veiledning om parameteren når sesjonen ikke kan spørre (headless)' {
+        Mock Test-GateInteractiveHost { $false }
+        Mock Read-Host { throw 'should not prompt' }
+        { Read-GateRequiredInput -Prompt 'Justification' -NonInteractiveText 'pass -Justification' } |
+            Should -Throw 'pass -Justification'
+    }
+}
+
+Describe 'Read-GateDuration' {
+    It 'Validerer en verdi gitt som parameter strengt — et skript vil ha feilen' {
+        Read-GateDuration -Value '2h30m' | Should -Be 'PT2H30M'
+        { Read-GateDuration -Value 'two hours' } | Should -Throw '*Invalid duration*'
+    }
+    It 'Spør igjen ved ugyldig varighet i stedet for å avbryte flyten' {
+        $script:answers = [System.Collections.Queue]::new([object[]]@('2h30', 'PT', '2h30m'))
+        Mock Read-Host { $script:answers.Dequeue() }
+        Mock Write-Cyber { }
+        Read-GateDuration | Should -Be 'PT2H30M'
+        Should -Invoke Read-Host  -Exactly -Times 3
+        Should -Invoke Write-Cyber -Exactly -Times 2 -ParameterFilter { $Tag -eq 'WARN' -and $Text -match 'Invalid' }
+    }
+    It 'Enter gir standardvarigheten 1 time (før: bindingsfeil som tok sesjonen)' {
+        Mock Read-Host { '' }
+        Read-GateDuration | Should -Be 'PT1H'
+    }
+    It 'Kaster headless uten -Duration' {
+        Mock Test-GateInteractiveHost { $false }
+        { Read-GateDuration } | Should -Throw '*-Duration*'
     }
 }

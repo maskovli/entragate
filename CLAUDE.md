@@ -14,6 +14,8 @@ EntraGate.psm1          # Module loader — resolves the Graph SDK version, impo
 Private/Auth.ps1        # Shared auth: Connect-GateGraph, Connect-GateAzure, Get-GateUserId, Get-GateTenantName
                         #   + Test-GateTenantMatch, Test-GateInteractiveHost, Get-GateAuthRecord
 Private/Config.ps1      # Tenant-aware settings: Get-GateConfig (~/.entragate/config.json)
+Private/Profiles.ps1    # Saved tenant profiles (~/.entragate/profiles.json): store + Find-GateProfile (-Tenant <name>),
+                        #   Select-GateProfile (startup picker / [T]), Update-GateProfileFromSignIn (save-new-tenant prompt)
 Private/Dashboard.ps1   # Get-GateDashboard — bounded, progress-reporting counter collection
 Private/UI.ps1          # Shared UI: Show-GateBanner, Write-Cyber, Select-GateItems
 Private/Duration.ps1    # ConvertTo-IsoDuration, Get-MinFromIso
@@ -23,6 +25,8 @@ Public/Invoke-GateAccessReview.ps1  # Access Reviews — list/approve/deny pendi
 tools/Install-EntraGate.ps1     # Link/copy module into the user module path (`gate` from anywhere)
 tools/Start-EntraGateSession.ps1 # Launch a session in a dedicated terminal window
 _standalone/            # Operational scripts (+ README.md) — Entra governance/oversight & MCP enablement; migration reference
+workbooks/              # Azure Monitor workbooks. pim-activation-monitor/: generator (Build-*.ps1) -> gallery JSON + ARM;
+                        #   Test-*.ps1 verifies all KQL offline (Kusto.Language) and live. Edit the generator, never the JSON
 docs/                   # Runbooks: entra-mcp-enterprise-setup.md (setup/ops), entra-mcp-playbook.md (oversight prompts)
 Tests/                  # Pester tests
 ```
@@ -35,6 +39,9 @@ Tests/                  # Pester tests
 - **UI output**: Use `Write-Cyber` with tags (OK, ERR, WARN, AUTH, INFO, SKIP)
 - **Selection**: Use `Select-GateItems` — handles ConsoleGridView with numbered fallback
 - **Duration**: Use `ConvertTo-IsoDuration` — handles 0.5h, 0,5h, 1h30m, etc.
+- **Required prompts**: Use `Read-GateRequiredInput` / `Read-GateDuration` — they ask again on empty or
+  invalid input; only headless runs throw (naming the parameter to pass). Never let one empty prompt
+  `throw` out of a menu action — `Start-EntraGate` runs under `ErrorActionPreference = Stop`
 - **Azure lazy connect**: `Connect-GateAzure` is only called when Azure Resources are needed
 
 ### Graph module imports — lazy, never at module load
@@ -75,6 +82,11 @@ if (-not $Prefix) { $Prefix = $cfg.BreakGlassPrefix }
 - Add a new setting to `$script:GateConfigDefaults` **and** `$script:GateConfigKeyMap`
 - Same rule for user-facing text: no customer or vendor names (e.g. "your password
   manager", not a specific product)
+- Tenant profiles are *state*, not settings: EntraGate writes `~/.entragate/profiles.json`
+  itself (`Private/Profiles.ps1`) and never touches `config.json`. Everything there is
+  best-effort — an unreadable store or a failed save warns and continues; nothing in it may
+  block a sign-in. `-Tenant` accepts a profile name: resolve it with `Find-GateProfile`
+  before auth so the login plan compares GUIDs, not names
 
 ### Auth pitfalls that caused a two-minute hang — do not regress these
 
@@ -91,6 +103,13 @@ if (-not $Prefix) { $Prefix = $cfg.BreakGlassPrefix }
   `$env:ENTRAGATE_NONINTERACTIVE`) before any `Read-Host` or interactive sign-in
 - **Dashboard counters must distinguish `$null` (could not read) from `0`** — rendering a
   missing scope as "0 eligible / no pending reviews" reads as a clean bill of health
+- **The Graph SDK remembers ONE account (`~/.mg/mg.authrecord.json`) and never updates
+  it** — written only by a sign-in that starts without the file, reused verbatim otherwise
+  (even with `-TenantId` elsewhere, even when another account is picked in the browser), and
+  `Disconnect-MgGraph` deletes it only in a connected process. A stale hint drags every plain
+  launch back to the previous customer. Go through `Get-GateLoginPlan` /
+  `Remove-GateAuthRecord` / `Resolve-GateTenantId`; never assume a reset cleared anything in
+  a fresh shell
 
 ## Standalone script conventions — Graph auth & tenant-write safety
 

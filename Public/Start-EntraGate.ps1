@@ -10,10 +10,13 @@ function Start-EntraGate {
   .EXAMPLE
     Start-EntraGate
     Start-EntraGate -TenantId "abc-123"
+    Start-EntraGate -Tenant Contoso        # a saved profile, by name
     gate   # alias
   #>
   [CmdletBinding()]
   param(
+    # A tenant GUID, a domain, or the name of a saved profile (see ~/.entragate/profiles.json).
+    # Without it, an interactive session picks from the saved profiles at startup.
     [Alias('Tenant')]
     [string] $TenantId,
 
@@ -33,11 +36,41 @@ function Start-EntraGate {
   # ── Banner + Auth ──
   Clear-Host
   Show-GateHeader
+
+  # ── Tenant profiles ──
+  # -Tenant may name a saved profile (name, domain or GUID): resolve it to the GUID before
+  # auth, so the login plan can compare it with the cached account without a discovery
+  # call. Without -Tenant, an interactive session picks from the saved profiles instead of
+  # silently landing in whatever tenant the SDK's account hint points at. Scripted and
+  # headless runs are untouched: no -Tenant still means the cached sign-in.
+  $profiles = @(Get-GateProfiles)
+  if ($TenantId) {
+    $hit = Find-GateProfile -Value $TenantId -Profiles $profiles
+    if ($hit -and $hit.TenantId -ine $TenantId) {
+      Write-Cyber "Profile '$($hit.Name)' → tenant $($hit.TenantId)" 'INFO' 'DarkGray'
+      $TenantId = $hit.TenantId
+    }
+  } elseif ($profiles.Count -gt 0 -and (Test-GateInteractiveHost)) {
+    $cachedTenant = (Get-GateAuthRecord).TenantId
+    do {
+      $pick = Select-GateProfile -Profiles $profiles -CachedTenantId $cachedTenant
+      if ($pick.Action -eq 'Manage') { Invoke-GateProfileManager; $profiles = @(Get-GateProfiles) }
+    } while ($pick.Action -eq 'Manage' -and $profiles.Count -gt 0)
+    switch ($pick.Action) {
+      'Profile' { $TenantId = $pick.Profile.TenantId }
+      'Tenant'  { $TenantId = $pick.Tenant }
+      'Quit'    { Write-Cyber "EntraGate session ended." 'INFO' 'DarkGray'; return }
+    }
+  }
+
   Connect-GateGraph -TenantId $TenantId -ForceLogin:$ForceLogin
 
   $ctx     = Get-MgContext
   $tenant  = Get-GateTenantName
   $tidFull = $ctx.TenantId
+
+  # Known tenant: refresh its profile quietly. New tenant: offer to save it (interactive only).
+  Update-GateProfileFromSignIn -TenantId $tidFull -Account $ctx.Account -TenantName $tenant | Out-Null
 
   # ── Dashboard counters (best-effort, progress-reporting, time-bounded) ──
   $dashboard = $null
@@ -131,8 +164,10 @@ function Start-EntraGate {
 
   # ── Menu loop ──
 
-  $menuRunning = $true
+  $menuRunning     = $true
   $reloadRequested = $false
+  $switchTenant    = $null   # tenant (GUID or domain) chosen with [T]; restarts the session
+  $switchLabel     = $null
   while ($menuRunning) {
     Write-Host ""
     Write-Host "  ${c}Navigate to${r}" -ForegroundColor Cyan
@@ -145,97 +180,148 @@ function Start-EntraGate {
     Write-Host "  ${g}▸${r} 7  Risky Users ${d}(identity protection)${r}"
     Write-Host "  ${g}▸${r} 8  Apps & Licenses ${d}(expiring secrets · SKUs)${r}"
     Write-Host "    9  Session & Auth"
+    Write-Host "    T  Change tenant ${d}(saved profiles)${r}"
     Write-Host "    Q  Quit"
     Write-Host ""
     $choice = Read-Host "  Select"
 
-    switch ($choice) {
-      '1' {
-        Write-Host ""
-        Invoke-GatePim -TenantId $TenantId
-      }
-      '2' {
-        Write-Host ""
-        Invoke-GateAccessReview -TenantId $TenantId
-      }
-      '3' {
-        Write-Host ""
-        Invoke-GateBreakGlass -TenantId $TenantId
-      }
-      '4' {
-        Write-Host ""
-        Write-Host "  User Provisioning:" -ForegroundColor Cyan
-        Write-Host "    [N] New user (onboard)  [C] Copy user(s)  [B] Back" -ForegroundColor Cyan
-        $uAns = Read-Host "    Select"
-        switch -Regex ($uAns) {
-          '^[Nn]$' { Write-Host ""; New-GateUser -TenantId $TenantId }
-          '^[Cc]$' { Write-Host ""; Copy-GateUser -TenantId $TenantId }
+    # One failing action must not end the session. A module used to throw straight
+    # through this loop (e.g. an empty justification), and under ErrorActionPreference
+    # = Stop that dropped the operator back to the shell — sign-in, dashboard and role
+    # selection all had to be redone. Show the error and return to the menu instead.
+    try {
+      switch ($choice) {
+        '1' {
+          Write-Host ""
+          Invoke-GatePim -TenantId $TenantId
         }
-      }
-      '5' {
-        Write-Host ""
-        Invoke-GateConditionalAccess -TenantId $TenantId
-      }
-      '6' {
-        Write-Host ""
-        Invoke-GateGuestLifecycle -TenantId $TenantId
-      }
-      '7' {
-        Write-Host ""
-        Invoke-GateRiskyUsers -TenantId $TenantId
-      }
-      '8' {
-        Write-Host ""
-        Write-Host "  Apps & Licenses:" -ForegroundColor Cyan
-        Write-Host "    [A] App credential expiry  [L] License overview  [B] Back" -ForegroundColor Cyan
-        $aAns = Read-Host "    Select"
-        switch -Regex ($aAns) {
-          '^[Aa]$' { Write-Host ""; Invoke-GateExpiringSecrets -TenantId $TenantId }
-          '^[Ll]$' { Write-Host ""; Invoke-GateLicenseOverview -TenantId $TenantId }
+        '2' {
+          Write-Host ""
+          Invoke-GateAccessReview -TenantId $TenantId
         }
-      }
-      '9' {
-        Write-Host ""
-        Write-Host "  Session info:" -ForegroundColor Cyan
-        Write-Host "    Graph Account : $($ctx.Account)"
-        Write-Host "    Tenant        : $tenant ($tidFull)"
-        Write-Host "    Az Connected  : $($script:GateSession.AzConnected)"
-        Write-Host ""
-        Write-Host "    [S] Switch account  [R] Reload module  [D] Disconnect  [B] Back" -ForegroundColor Cyan
-        $sAns = Read-Host "    Select"
-        switch -Regex ($sAns) {
-          '^[Ss]$' { Connect-GateGraph -TenantId $TenantId -ForceLogin; $ctx = Get-MgContext; $tenant = Get-GateTenantName }
-          '^[Rr]$' {
-            # A running pwsh keeps the module code it started with — edits on disk (the
-            # symlinked working tree) are invisible until re-import. Reload here so a code
-            # change never requires hunting for a new terminal.
-            Write-Cyber "Reloading EntraGate from disk..." 'INFO' 'Cyan'
-            try {
-              Import-Module EntraGate -Force -ErrorAction Stop
-              $reloadRequested = $true
-              $menuRunning = $false
-            } catch {
-              Write-Cyber "Reload failed: $($_.Exception.Message)" 'ERR' 'Red'
+        '3' {
+          Write-Host ""
+          Invoke-GateBreakGlass -TenantId $TenantId
+        }
+        '4' {
+          Write-Host ""
+          Write-Host "  User Provisioning:" -ForegroundColor Cyan
+          Write-Host "    [N] New user (onboard)  [C] Copy user(s)  [B] Back" -ForegroundColor Cyan
+          $uAns = Read-Host "    Select"
+          switch -Regex ($uAns) {
+            '^[Nn]$' { Write-Host ""; New-GateUser -TenantId $TenantId }
+            '^[Cc]$' { Write-Host ""; Copy-GateUser -TenantId $TenantId }
+          }
+        }
+        '5' {
+          Write-Host ""
+          Invoke-GateConditionalAccess -TenantId $TenantId
+        }
+        '6' {
+          Write-Host ""
+          Invoke-GateGuestLifecycle -TenantId $TenantId
+        }
+        '7' {
+          Write-Host ""
+          Invoke-GateRiskyUsers -TenantId $TenantId
+        }
+        '8' {
+          Write-Host ""
+          Write-Host "  Apps & Licenses:" -ForegroundColor Cyan
+          Write-Host "    [A] App credential expiry  [L] License overview  [B] Back" -ForegroundColor Cyan
+          $aAns = Read-Host "    Select"
+          switch -Regex ($aAns) {
+            '^[Aa]$' { Write-Host ""; Invoke-GateExpiringSecrets -TenantId $TenantId }
+            '^[Ll]$' { Write-Host ""; Invoke-GateLicenseOverview -TenantId $TenantId }
+          }
+        }
+        '9' {
+          Write-Host ""
+          Write-Host "  Session info:" -ForegroundColor Cyan
+          Write-Host "    Graph Account : $($ctx.Account)"
+          Write-Host "    Tenant        : $tenant ($tidFull)"
+          Write-Host "    Az Connected  : $($script:GateSession.AzConnected)"
+          Write-Host ""
+          Write-Host "    [S] Switch account  [R] Reload module  [D] Disconnect  [B] Back" -ForegroundColor Cyan
+          $sAns = Read-Host "    Select"
+          switch -Regex ($sAns) {
+            '^[Ss]$' {
+              Connect-GateGraph -TenantId $TenantId -ForceLogin
+              $ctx = Get-MgContext; $tenant = Get-GateTenantName; $tidFull = $ctx.TenantId
+              Update-GateProfileFromSignIn -TenantId $tidFull -Account $ctx.Account -TenantName $tenant | Out-Null
+            }
+            '^[Rr]$' {
+              # A running pwsh keeps the module code it started with — edits on disk (the
+              # symlinked working tree) are invisible until re-import. Reload here so a code
+              # change never requires hunting for a new terminal.
+              Write-Cyber "Reloading EntraGate from disk..." 'INFO' 'Cyan'
+              try {
+                Import-Module EntraGate -Force -ErrorAction Stop
+                $reloadRequested = $true
+                $menuRunning = $false
+              } catch {
+                Write-Cyber "Reload failed: $($_.Exception.Message)" 'ERR' 'Red'
+              }
+            }
+            '^[Dd]$' { Disconnect-MgGraph -ErrorAction SilentlyContinue | Out-Null; Write-Cyber "Disconnected." 'OK' 'Green'; $menuRunning = $false }
+          }
+        }
+        { $_ -match '^[Tt]$' } {
+          # Change tenant: pick a saved profile (or type another tenant) and restart the
+          # session against it — header, sign-in and dashboard are all tenant-specific.
+          # Picking the tenant we are already in is a no-op, not a re-login.
+          $profiles     = @(Get-GateProfiles)
+          $cachedTenant = (Get-GateAuthRecord).TenantId
+          $current      = @{ TenantId = $tidFull; Account = $ctx.Account; Name = $tenant }
+          do {
+            $pick = Select-GateProfile -Profiles $profiles -CachedTenantId $cachedTenant -CurrentTenantId $tidFull -AllowBack
+            if ($pick.Action -eq 'Manage') { Invoke-GateProfileManager -Current $current; $profiles = @(Get-GateProfiles) }
+          } while ($pick.Action -eq 'Manage')
+
+          $target = $null
+          if ($pick.Action -eq 'Profile') {
+            $target      = $pick.Profile.TenantId
+            $switchLabel = $pick.Profile.Domain ? "$($pick.Profile.Name) ($($pick.Profile.Domain))" : $pick.Profile.Name
+          } elseif ($pick.Action -eq 'Tenant') {
+            $target      = $pick.Tenant
+            $switchLabel = $pick.Tenant
+          }
+          if ($target) {
+            if (Test-GateTenantMatch -Requested $target -ContextTenantId $tidFull -Account $ctx.Account) {
+              Write-Cyber "Already signed in to $tenant ($tidFull)." 'INFO' 'DarkGray'
+            } else {
+              if ($pick.Action -eq 'Profile' -and $pick.Profile.Account) {
+                Write-Cyber "Last signed in there as $($pick.Profile.Account)." 'INFO' 'DarkGray'
+              }
+              $switchTenant = $target
+              $menuRunning  = $false
             }
           }
-          '^[Dd]$' { Disconnect-MgGraph -ErrorAction SilentlyContinue | Out-Null; Write-Cyber "Disconnected." 'OK' 'Green'; $menuRunning = $false }
         }
+        { $_ -match '^[Qq]$' } { $menuRunning = $false }
+        default { Write-Host "  Invalid selection." -ForegroundColor Yellow }
       }
-      { $_ -match '^[Qq]$' } { $menuRunning = $false }
-      default { Write-Host "  Invalid selection." -ForegroundColor Yellow }
+    } catch {
+      Write-Host ""
+      Write-Cyber "$($_.Exception.Message)" 'ERR' 'Red'
+      Write-Cyber 'Back to the menu — the session is still signed in.' 'INFO' 'DarkGray'
     }
   }
 
   Write-Host ""
-  if ($reloadRequested) {
-    # Module-qualified so the freshly imported module's entry point runs, not this
-    # (old) copy. ForceLogin is deliberately not forwarded — the reload should reuse
-    # the session silently, not trigger a new browser round-trip.
-    Write-Cyber "Module reloaded — restarting EntraGate." 'OK' 'Green'
+  if ($reloadRequested -or $switchTenant) {
+    # Module-qualified so the freshly imported module's entry point runs, not this (old)
+    # copy. A tenant switch re-enters the same way, since header, sign-in and dashboard
+    # all belong to one tenant. ForceLogin is forwarded only for the switch: a reload
+    # must reuse the session silently, a switch must re-authenticate against the new
+    # tenant — the same path as [S] Switch account, pinned to the chosen tenant.
     $restart = @{}
-    if ($PSBoundParameters.ContainsKey('TenantId'))               { $restart.TenantId = $TenantId }
+    if ($switchTenant) { $restart.TenantId = $switchTenant; $restart.ForceLogin = $true }
+    elseif ($TenantId) { $restart.TenantId = $TenantId }
     if ($PSBoundParameters.ContainsKey('NoDashboard'))            { $restart.NoDashboard = $NoDashboard }
     if ($PSBoundParameters.ContainsKey('DashboardBudgetSeconds')) { $restart.DashboardBudgetSeconds = $DashboardBudgetSeconds }
+    if ($reloadRequested) { Write-Cyber "Module reloaded — restarting EntraGate." 'OK' 'Green' }
+    else                  { Write-Cyber "Switching tenant — a browser opens to sign in to $switchLabel." 'AUTH' 'Yellow' }
     EntraGate\Start-EntraGate @restart
     return
   }

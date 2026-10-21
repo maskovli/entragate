@@ -145,6 +145,7 @@ function Show-GateHeader {
   $right.Add(@{ T = '1 PIM · 2 reviews · 3 break-glass · 9 auth' })
   $right.Add(@{ T = 'gate -NoDashboard   skip the counters'; C = $d })
   $right.Add(@{ T = '[R] in menu 9       reload code changes'; C = $d })
+  $right.Add(@{ T = '[T] in the menu     change tenant'; C = $d })
   $right.Add(@{ T = 'Update-EntraGate    pull newest version'; C = $d })
   $whatsNew = Get-GateWhatsNew -Path (Join-Path (Split-Path $PSScriptRoot -Parent) 'CHANGELOG.md')
   if (@($whatsNew).Count -gt 0) {
@@ -282,4 +283,56 @@ function Select-GateItems {
   if ($ans -ieq 'all') { return @($Rows | Where-Object { -not $_.IsSeparator }) }
   $idx = $ans -split '[,\s]+' | Where-Object { $_ -match '^\d+$' } | ForEach-Object { [int]$_ }
   return @($Rows | Where-Object { $idx -contains $_.__Index })
+}
+
+# ── Prompts that never take the session down ──────────────────────────────────
+
+function Read-GateRequiredInput {
+  <#
+  .SYNOPSIS  A non-blank value: the one supplied, or prompted for until one is given.
+  .DESCRIPTION
+    Enter on a required prompt used to `throw`, and with Start-EntraGate running under
+    ErrorActionPreference = Stop that ended the whole session — sign-in, dashboard and
+    role selection had to be redone for one empty justification. A required value is
+    asked for again instead, with a plain message saying why. Headless sessions cannot
+    be prompted, so there -NonInteractiveText is thrown: it must name the parameter to
+    pass. Values are trimmed.
+  #>
+  param(
+    [Parameter(Mandatory)][string]$Prompt,
+    [string]$Value,
+    [string]$MissingText = "$Prompt is required — please enter a value.",
+    [string]$NonInteractiveText = "$Prompt is required — pass it as a parameter when running non-interactively."
+  )
+  if (-not [string]::IsNullOrWhiteSpace($Value)) { return $Value.Trim() }
+  if (-not (Test-GateInteractiveHost)) { throw $NonInteractiveText }
+  while ($true) {
+    $ans = Read-Host $Prompt
+    if (-not [string]::IsNullOrWhiteSpace($ans)) { return $ans.Trim() }
+    Write-Cyber $MissingText 'WARN' 'Yellow'
+  }
+}
+
+function Read-GateDuration {
+  <#
+  .SYNOPSIS  A valid activation duration as ISO 8601: the one supplied, or prompted for until it parses.
+  .DESCRIPTION
+    A typo at the duration prompt ("2h30", "two hours") — or plain Enter, which failed
+    parameter binding — used to abort the whole PIM flow. Interactively the parser's own
+    explanation is shown and the question asked again; Enter means the 1 hour default.
+    A value passed as a parameter is still validated strictly: a scripted caller wants
+    the error, not a guess.
+  #>
+  param(
+    [string]$Prompt = 'Duration (e.g. 30m, 1h, 2h30m) [1h]',
+    [string]$Value
+  )
+  if (-not [string]::IsNullOrWhiteSpace($Value)) { return (ConvertTo-IsoDuration $Value) }
+  if (-not (Test-GateInteractiveHost)) { throw 'A duration is required — pass -Duration when running non-interactively.' }
+  while ($true) {
+    $ans = Read-Host $Prompt
+    if ([string]::IsNullOrWhiteSpace($ans)) { return 'PT1H' }
+    try { return (ConvertTo-IsoDuration $ans) }
+    catch { Write-Cyber $_.Exception.Message 'WARN' 'Yellow' }
+  }
 }
