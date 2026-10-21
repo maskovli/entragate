@@ -1,0 +1,77 @@
+name: Bug report
+description: Something in EntraGate does not behave as documented
+title: "[Bug]: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. This is a public repository: **redact tenant IDs, user principal
+        names, object GUIDs and customer domain names** before you paste anything below.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead? Paste the relevant terminal output (redacted) as a code block.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. gate -Tenant <redacted>
+        2. Menu 2, Access Reviews
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: entragate-version
+    attributes:
+      label: EntraGate version
+      description: "`(Get-Module EntraGate -ListAvailable).Version`, or the version shown in the startup header"
+    validations:
+      required: true
+  - type: input
+    id: powershell-version
+    attributes:
+      label: PowerShell version
+      description: "`$PSVersionTable.PSVersion`"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - macOS
+        - Linux
+    validations:
+      required: true
+  - type: input
+    id: graph-auth-version
+    attributes:
+      label: Microsoft.Graph.Authentication version
+      description: "`(Get-Module Microsoft.Graph.Authentication -ListAvailable).Version -join ', '` (all installed versions; EntraGate pins every Graph import to one of them)"
+    validations:
+      required: true
+  - type: dropdown
+    id: entra-license
+    attributes:
+      label: Entra ID license in the tenant
+      description: Several views depend on it. Sign-in activity needs P1, Identity Protection needs P2.
+      options:
+        - Free
+        - Entra ID P1
+        - Entra ID P2
+        - Not sure
+    validations:
+      required: true
+  - type: checkboxes
+    id: redaction
+    attributes:
+      label: Redaction
+      options:
+        - label: I have removed tenant IDs, user principal names, object GUIDs and customer names from everything above
+          required: true

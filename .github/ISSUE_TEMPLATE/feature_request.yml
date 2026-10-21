@@ -1,0 +1,68 @@
+name: Feature request
+description: Propose a new view, action or improvement
+title: "[Feature]: "
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        EntraGate runs unchanged at many tenants. A proposal has the best chance when it works
+        for any tenant and keeps tenant-specific values in `~/.entragate/config.json`.
+        Please redact tenant IDs, user principal names and customer names from examples.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+      description: The operator task that is slow, risky or impossible today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behaviour
+      description: What EntraGate should show or do, and where (menu item, command, parameter).
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - PIM activation
+        - Access Reviews
+        - Break-glass accounts
+        - User provisioning
+        - Conditional Access
+        - Guest lifecycle
+        - Risky users
+        - Expiring secrets
+        - License overview
+        - Dashboard and startup
+        - Sign-in and tenant handling
+        - posture/ toolkit
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: writes
+    attributes:
+      label: Does it write to the tenant?
+      description: Writes need `ShouldProcess` (`-WhatIf`), an explicit confirmation and a read-back. Deletions are not offered; prefer reversible actions.
+      options:
+        - No, read-only
+        - Yes, a reversible change (disable, assign, activate)
+        - Yes, something harder to undo
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: The portal, a standalone script, another tool, and why they fall short.
+  - type: checkboxes
+    id: fit
+    attributes:
+      label: Fit
+      options:
+        - label: This works for any tenant; nothing in the proposal depends on one customer's naming or IDs
+          required: true
