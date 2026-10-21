@@ -9,12 +9,18 @@ BeforeAll {
     $script:oldProfilesEnv  = $env:ENTRAGATE_PROFILES
     $script:profilesPath    = Join-Path ([IO.Path]::GetTempPath()) "gate-profiles-start-$([guid]::NewGuid()).json"
     $env:ENTRAGATE_PROFILES = $script:profilesPath
+    # Dashboard-snapshots likeså: en temp-katalog i stedet for ~/.entragate/dashboard.
+    $script:oldDashboardEnv  = $env:ENTRAGATE_DASHBOARD
+    $script:dashboardDir     = Join-Path ([IO.Path]::GetTempPath()) "gate-dashboard-start-$([guid]::NewGuid())"
+    $env:ENTRAGATE_DASHBOARD = $script:dashboardDir
     $script:TidA = '5633285f-092f-4734-a031-449f0e1030ad'
     $script:TidB = 'df55caf0-d133-463b-8185-15182f501a6d'
 }
 AfterAll {
-    $env:ENTRAGATE_PROFILES = $script:oldProfilesEnv
+    $env:ENTRAGATE_PROFILES  = $script:oldProfilesEnv
+    $env:ENTRAGATE_DASHBOARD = $script:oldDashboardEnv
     if (Test-Path -LiteralPath $script:profilesPath) { Remove-Item -LiteralPath $script:profilesPath -Force }
+    if (Test-Path -LiteralPath $script:dashboardDir) { Remove-Item -LiteralPath $script:dashboardDir -Recurse -Force }
 }
 
 Describe 'Start-EntraGate — menyen overlever en feilende handling' {
@@ -149,6 +155,140 @@ Describe 'Start-EntraGate — tenant-profiler' {
 
             $script:connect.Count | Should -Be 1
             @($script:cyber | Where-Object { $_.Text -match 'Already signed in' }).Count | Should -Be 1
+        }
+    }
+}
+
+Describe 'Start-EntraGate — dashboardet: cachet først, [D] oppdaterer, meny 1 oppdaterer PIM-linjen' {
+    # Get-GateDashboard er mocket (ingen Graph); Show-GateDashboard logger hva som ble vist og om
+    # det var det cachede snapshotet. Snapshot-lageret er den ekte koden mot en temp-katalog.
+    BeforeEach {
+        InModuleScope EntraGate -Parameters @{ b = $script:TidB; dir = $script:dashboardDir } {
+            if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
+            Mock Clear-Host         { }
+            Mock Show-GateHeader    { }
+            Mock Write-Host         { }
+            Mock Write-Cyber        { }
+            Mock Test-GateInteractiveHost { $true }
+            Mock Get-GateAuthRecord { $null }
+            Mock Connect-GateGraph  { $script:GateSession.GraphConnected = $true }
+            Mock Get-MgContext      { [pscustomobject]@{ Account = 'y@spirhed.onmicrosoft.com'; TenantId = $b } }
+            Mock Get-GateTenantName { 'Spirhed' }
+            Mock Update-GateProfileFromSignIn { $null }
+            Mock Get-GateUserId     { 'me-id' }
+            Mock Get-GateConfig     { [pscustomobject]$script:GateConfigDefaults }
+            Mock Invoke-GatePim     { }
+            Mock Get-GateDashboard  {
+                $s = New-GateDashboardState -TenantId $TenantId -BudgetSeconds $BudgetSeconds
+                $s.CollectedAt = [datetimeoffset]::Now
+                $s
+            }
+            $script:shown = @()
+            Mock Show-GateDashboard { $script:shown += [pscustomobject]@{ Cached = [bool]$Cached; AsOf = $State.CollectedAt } }
+        }
+    }
+    AfterEach { InModuleScope EntraGate { $script:GateSession.GraphConnected = $false } }
+
+    It 'Uten snapshot: samler ferskt, viser det én gang (ikke som cachet) og lagrer snapshotet for neste gang' {
+        InModuleScope EntraGate -Parameters @{ b = $script:TidB; dir = $script:dashboardDir } {
+            $script:menu = [System.Collections.Queue]::new([object[]]@('Q'))
+            Mock Read-Host { $script:menu.Dequeue() }
+
+            Start-EntraGate
+
+            Should -Invoke Get-GateDashboard -Exactly -Times 1 -ParameterFilter { $PrincipalId -eq 'me-id' -and $TenantId -eq $b -and $BudgetSeconds -eq 25 -and -not $Section }
+            $script:shown.Count     | Should -Be 1
+            $script:shown[0].Cached | Should -BeFalse
+            Test-Path -LiteralPath (Join-Path $dir "$b.json") | Should -BeTrue
+        }
+    }
+    It 'Med snapshot: det cachede vises straks, merket cachet, så det ferske' {
+        InModuleScope EntraGate -Parameters @{ b = $script:TidB; dir = $script:dashboardDir } {
+            $old = New-GateDashboardState -TenantId $b; $old.CollectedAt = [datetimeoffset]::Now.AddDays(-1)
+            Save-GateDashboardSnapshot -State $old -Directory $dir | Should -BeTrue
+            $script:menu = [System.Collections.Queue]::new([object[]]@('Q'))
+            Mock Read-Host { $script:menu.Dequeue() }
+
+            Start-EntraGate
+
+            $script:shown.Count     | Should -Be 2
+            $script:shown[0].Cached | Should -BeTrue
+            $script:shown[0].AsOf   | Should -BeLessThan ([datetimeoffset]::Now.AddHours(-23))
+            $script:shown[1].Cached | Should -BeFalse
+            Should -Invoke Get-GateDashboard -Exactly -Times 1
+        }
+    }
+    It '-DashboardBudgetSeconds vinner over tenantens konfigurerte budsjett' {
+        InModuleScope EntraGate -Parameters @{ b = $script:TidB; dir = $script:dashboardDir } {
+            $script:menu = [System.Collections.Queue]::new([object[]]@('Q'))
+            Mock Read-Host { $script:menu.Dequeue() }
+            Start-EntraGate -DashboardBudgetSeconds 60
+            Should -Invoke Get-GateDashboard -Exactly -Times 1 -ParameterFilter { $BudgetSeconds -eq 60 }
+        }
+    }
+    It '[D] samler alt på nytt og tegner skjermen om — også under -NoDashboard, der det er eneste vei til tellerne' {
+        InModuleScope EntraGate -Parameters @{ b = $script:TidB; dir = $script:dashboardDir } {
+            $script:menu = [System.Collections.Queue]::new([object[]]@('D', 'Q'))
+            Mock Read-Host { $script:menu.Dequeue() }
+
+            Start-EntraGate -NoDashboard
+
+            Should -Invoke Get-GateDashboard -Exactly -Times 1 -ParameterFilter { -not $Section }
+            Should -Invoke Clear-Host        -Exactly -Times 3      # 2 ved oppstart + 1 for [D]
+            Should -Invoke Show-GateHeader   -Exactly -Times 3
+            $script:shown.Count | Should -Be 1
+            Should -Invoke Read-Host -Exactly -Times 2
+        }
+    }
+    It 'Headless [D]: ingen ny prompt og ingen Clear-Host — bare dashboardet skrevet ut' {
+        InModuleScope EntraGate -Parameters @{ b = $script:TidB; dir = $script:dashboardDir } {
+            Mock Test-GateInteractiveHost { $false }
+            $script:menu = [System.Collections.Queue]::new([object[]]@('D', 'Q'))
+            Mock Read-Host { $script:menu.Dequeue() }
+
+            Start-EntraGate -NoDashboard
+
+            Should -Invoke Get-GateDashboard -Exactly -Times 1
+            Should -Invoke Clear-Host        -Exactly -Times 2      # bare oppstartens to
+            $script:shown.Count | Should -Be 1
+            Should -Invoke Read-Host -Exactly -Times 2
+        }
+    }
+    It 'Tilbake fra meny 1 samles bare PIM-seksjonen på nytt, og dashboardet tegnes om' {
+        InModuleScope EntraGate -Parameters @{ b = $script:TidB; dir = $script:dashboardDir } {
+            $script:menu = [System.Collections.Queue]::new([object[]]@('1', 'Q'))
+            Mock Read-Host { $script:menu.Dequeue() }
+
+            Start-EntraGate
+
+            Should -Invoke Invoke-GatePim    -Exactly -Times 1
+            Should -Invoke Get-GateDashboard -Exactly -Times 2
+            Should -Invoke Get-GateDashboard -Exactly -Times 1 -ParameterFilter { @($Section).Count -eq 1 -and $Section -contains 'Pim' }
+            $script:shown.Count | Should -Be 2
+            Should -Invoke Clear-Host -Exactly -Times 2            # ingen skjermtømming: aktiveringsutskriften blir stående
+        }
+    }
+    It 'Meny 1 under -NoDashboard tegner ikke om noe — det er ikke noe dashboard å oppdatere' {
+        InModuleScope EntraGate -Parameters @{ b = $script:TidB; dir = $script:dashboardDir } {
+            $script:menu = [System.Collections.Queue]::new([object[]]@('1', 'Q'))
+            Mock Read-Host { $script:menu.Dequeue() }
+
+            Start-EntraGate -NoDashboard
+
+            Should -Invoke Get-GateDashboard -Exactly -Times 0
+            $script:shown.Count | Should -Be 0
+        }
+    }
+    It 'Meny 2 rører ikke dashboardet' {
+        InModuleScope EntraGate -Parameters @{ b = $script:TidB; dir = $script:dashboardDir } {
+            Mock Invoke-GateAccessReview { }
+            $script:menu = [System.Collections.Queue]::new([object[]]@('2', 'Q'))
+            Mock Read-Host { $script:menu.Dequeue() }
+
+            Start-EntraGate
+
+            Should -Invoke Get-GateDashboard -Exactly -Times 1
+            $script:shown.Count | Should -Be 1
         }
     }
 }

@@ -16,7 +16,10 @@ Private/Auth.ps1        # Shared auth: Connect-GateGraph, Connect-GateAzure, Get
 Private/Config.ps1      # Tenant-aware settings: Get-GateConfig (~/.entragate/config.json)
 Private/Profiles.ps1    # Saved tenant profiles (~/.entragate/profiles.json): store + Find-GateProfile (-Tenant <name>),
                         #   Select-GateProfile (startup picker / [T]), Update-GateProfileFromSignIn (save-new-tenant prompt)
-Private/Dashboard.ps1   # Get-GateDashboard — bounded, progress-reporting counter collection
+Private/Dashboard.ps1   # Get-GateDashboard — bounded, progress-reporting counter collection; every section is a
+                        #   status envelope (Ok/Denied/NotLicensed/Budget/Throttled/Error/Skipped; Value $null unless Ok)
+Private/DashboardSnapshot.ps1  # Last dashboard per tenant (~/.entragate/dashboard/<guid>.json, ENTRAGATE_DASHBOARD) + deltas
+Private/DashboardView.ps1      # Severity-grouped rendering (Show-GateDashboard) and the [D] refresh orchestration
 Private/UI.ps1          # Shared UI: Show-GateBanner, Write-Cyber, Select-GateItems
 Private/Duration.ps1    # ConvertTo-IsoDuration, Get-MinFromIso
 Public/Start-EntraGate.ps1      # Main entry: dashboard + menu loop
@@ -102,7 +105,9 @@ if (-not $Prefix) { $Prefix = $cfg.BreakGlassPrefix }
   Unix. Use `Test-GateInteractiveHost` (checks `[Console]::IsInputRedirected`, `$env:CI`,
   `$env:ENTRAGATE_NONINTERACTIVE`) before any `Read-Host` or interactive sign-in
 - **Dashboard counters must distinguish `$null` (could not read) from `0`** — rendering a
-  missing scope as "0 eligible / no pending reviews" reads as a clean bill of health
+  missing scope as "0 eligible / no pending reviews" reads as a clean bill of health.
+  Sections are status envelopes: never render a non-Ok one as a number, and never
+  hard-code a reason per line — `Resolve-GateDashboardError` derives it from the failure
 - **The Graph SDK remembers ONE account (`~/.mg/mg.authrecord.json`) and never updates
   it** — written only by a sign-in that starts without the file, reused verbatim otherwise
   (even with `-TenantId` elsewhere, even when another account is picked in the browser), and

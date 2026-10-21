@@ -112,6 +112,12 @@ Describe 'Show-GateHeader' {
         $lines = Get-HeaderLines @{ Width = 105 }
         $lines[0] | Should -Match '^╭─ EntraGate v\d+\.\d+\.\d+ ─+┬─+╮$'
     }
+    It 'Tipskolonnen nevner de faktiske menytastene (1–9, D, T, Q) — ikke en foreldet delmengde' {
+        $text = (Get-HeaderLines @{ Width = 105 }) -join "`n"
+        $text | Should -Match '1 PIM · 2 reviews · 3 break-glass · 4 users'
+        $text | Should -Match '5 CA · 6 guests · 7 risk · 8 apps · 9 auth'
+        $text | Should -Match 'D refresh dashboard · T tenant · Q quit'
+    }
     It 'Smal terminal faller tilbake til enkel banner uten feil' {
         $lines = Get-HeaderLines @{ Width = 80; Account = 'a@b.c'; TenantName = 'X'; TenantId = 'tid-123' }
         @($lines).Count | Should -BeGreaterThan 5

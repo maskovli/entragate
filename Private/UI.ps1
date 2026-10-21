@@ -142,10 +142,11 @@ function Show-GateHeader {
   $right = [System.Collections.Generic.List[object]]::new()
   $right.Add(@{ T = '' })
   $right.Add(@{ T = 'Getting around'; C = $c })
-  $right.Add(@{ T = '1 PIM · 2 reviews · 3 break-glass · 9 auth' })
+  $right.Add(@{ T = '1 PIM · 2 reviews · 3 break-glass · 4 users' })
+  $right.Add(@{ T = '5 CA · 6 guests · 7 risk · 8 apps · 9 auth' })
+  $right.Add(@{ T = 'D refresh dashboard · T tenant · Q quit' })
   $right.Add(@{ T = 'gate -NoDashboard   skip the counters'; C = $d })
   $right.Add(@{ T = '[R] in menu 9       reload code changes'; C = $d })
-  $right.Add(@{ T = '[T] in the menu     change tenant'; C = $d })
   $right.Add(@{ T = 'Update-EntraGate    pull newest version'; C = $d })
   $whatsNew = Get-GateWhatsNew -Path (Join-Path (Split-Path $PSScriptRoot -Parent) 'CHANGELOG.md')
   if (@($whatsNew).Count -gt 0) {
