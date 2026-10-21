@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-10-21
+
 ### Added
 - **Tenant profiles** — EntraGate remembers the tenants you sign in to (`~/.entragate/profiles.json`: name, tenant GUID, primary domain, last account; `Private/Profiles.ps1`). An interactive launch without `-Tenant` now picks from the saved profiles (Enter = the profile the cached sign-in belongs to, which needs no browser; `N` another tenant, `M` manage, `Q` quit). After signing in to a tenant with no profile, EntraGate asks once whether to save it, suggesting the tenant's display name or `name` from `config.json`; `n` is remembered per tenant, and Manage → `A` adds the current tenant later. `-Tenant` accepts a profile name as well as a domain or GUID and resolves it to the GUID before auth, so `gate -Tenant Contoso` compares GUIDs in the login plan without a discovery call. New menu item `T  Change tenant` restarts the session against the chosen tenant with a fresh sign-in pinned to it (the `[S] Switch account` path); picking the current tenant is a no-op. The store is written by EntraGate and kept apart from the hand-edited `config.json`; it is best-effort throughout — unreadable or unwritable, it warns and the session carries on. Scripted and headless runs are unchanged
 - **`posture/` — EntraPosture toolkit**: a read-only subsystem for assessing a customer tenant's identity posture with evidence, rather than reading policy config and hoping it is enforced. Own README documenting the output contract, own private library, own dated reference data. No write path exists and none will: `Tests/Posture.Hygiene.Tests.ps1` fails the build if any `POST`/`PATCH`/`PUT`/`DELETE` or `ReadWrite` scope appears under `posture/`. Remediation stays in `_standalone/` under the existing dry-run → `-TestOne` → `-Execute` regime
@@ -34,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - Claude Code-inspired startup header (`Show-GateHeader`): title and version in the border, two columns — banner, account, tenant and install mode left; keyboard tips and a "What's new" feed (top CHANGELOG bullets, best-effort) right. All padding is computed on VISIBLE width via `Format-GateBoxCell`/`Get-GateVisibleLength` (ANSI codes are zero-width), with plain-text ellipsis truncation; terminals under 88 columns fall back to the classic banner. Warning lines on the dashboard now carry `· menu N` action hints, mirroring Claude Code's "run /mcp" pattern
 - `Update-EntraGate` — updates the module by whichever mechanism actually installed it: `git pull --ff-only` in the linked clone for the default symlink install (refusing to pull over uncommitted changes unless `-Force`), `Update-Module` for PSGallery installs, and installer guidance for copied snapshots. Exists because PowerShellGet's `Update-Module` fails on non-gallery installs with the unhelpful "was not installed by using Install-Module, so it cannot be updated". Fetches and compares against the remote **before** looking at local changes, so a dev tree that is ahead of origin gets "Already up to date (+N ahead — push when ready)" instead of pointless commit/stash nagging; running the `.ps1` file directly also works (a trampoline delegates to the module — previously executing a `Public/*.ps1` just defined the function and exited silently)
 - `entragate` alias alongside `gate` (both in `AliasesToExport`, so both resolve in a fresh shell via module auto-loading)
+- Repository baseline for contributors: GitHub Actions CI (`.github/workflows/ci.yml` — Pester on Ubuntu, Windows and macOS with the NUnit result as an artifact, plus a report-only PSScriptAnalyzer job), `CONTRIBUTING.md`, `SECURITY.md` (write boundaries and the delegated scope list), issue forms and a pull request template
 
 ### Changed
 - `Invoke-GatePim` fully implemented — activation/deactivation for Directory roles, PIM for Groups, and Azure Resources (was a stub in 0.1.0)
@@ -73,6 +76,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 - `Get-MinFromIso` returned 0 minutes for minute-only durations like `PT30M` — regex backtracking let `\d*` consume the leading digits; pattern tightened to `PT(?:\d+H)?(\d+)M`
 - `Copy-GateUser` and `Invoke-GatePim` no longer fail at runtime from an unsupported `if`-as-expression form (`-f (if …)`, `return if …`) — replaced with ternaries
 - `EntraGate.psd1` now requires `Microsoft.Graph.Users.Actions` (needed by `Set-MgUserLicense`)
+- The startup header's "What's new" column went blank right after a release cut, because `Get-GateWhatsNew` only read bullets under `[Unreleased]`. It now falls back to the newest released section
 
 ## [0.1.0] - 2026-04-20
 
@@ -89,3 +93,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ### Notes
 - PIM and Access Review modules are stubs referencing standalone scripts
 - Full migration planned for v0.2.0
+
+[Unreleased]: https://github.com/maskovli/entragate/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/maskovli/entragate/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/maskovli/entragate/releases/tag/v0.1.0

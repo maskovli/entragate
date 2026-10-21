@@ -1,6 +1,6 @@
 @{
   RootModule        = 'EntraGate.psm1'
-  ModuleVersion     = '0.1.0'
+  ModuleVersion     = '0.2.0'
   GUID              = 'a7e3f1b2-4c5d-6e7f-8a9b-0c1d2e3f4a5b'
   Author            = 'Marius A. Skovli'
   CompanyName       = 'Community'
@@ -44,7 +44,7 @@
       LicenseUri   = 'https://github.com/maskovli/entragate/blob/main/LICENSE'
       ProjectUri   = 'https://github.com/maskovli/entragate'
       IconUri      = ''
-      ReleaseNotes = 'PIM activation (Directory, Groups, Azure Resources) and Copy-GateUser. Access Reviews in progress.'
+      ReleaseNotes = '0.2.0 replaces the 0.1.0 stubs with a working governance terminal: PIM activation for Directory roles, PIM for Groups and Azure resources, Access Reviews, break-glass health checks and guarded provisioning, user onboarding and cloning, guest lifecycle review with a reversible disable, read-only views of Conditional Access, risky users, expiring app credentials and licenses, and the read-only EntraPosture toolkit under posture/. Module load is about 17x faster through lazy Graph module imports, sign-in reuses the cached session and resolves domain or GUID tenants without the two-minute hang, saved tenant profiles and per-tenant settings live under ~/.entragate, Update-EntraGate updates whichever install mechanism is in use, and device code sign-in is removed.'
     }
   }
 }
