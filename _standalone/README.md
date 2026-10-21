@@ -8,7 +8,7 @@ the [EntraGate](https://github.com/maskovli/entragate) module migrates from.
 >
 > Every script carries a metadata block in its `.NOTES`. Run `Get-Help ./<script>.ps1 -Full` for full usage.
 
-## ⚠️ Two module families — do not mix in one session
+## ⚠️ Three module families — do not mix in one session
 
 These scripts use two **mutually incompatible** PowerShell module families:
 
@@ -16,11 +16,18 @@ These scripts use two **mutually incompatible** PowerShell module families:
 |---|---|---|
 | **Microsoft.Graph SDK** (`Microsoft.Graph.*`) | All scripts except the MCP ones | Governance, export, hygiene, PIM, break-glass |
 | **Microsoft.Entra.Beta** (Entra PowerShell) | The three `*-EntraMcp*` scripts | MCP Server for Enterprise enablement |
+| **AzureADHybridAuthenticationManagement** | `Set-EntraKerberosCloudTrust.ps1` | Microsoft Entra Kerberos / cloud Kerberos trust. **Windows PowerShell 5.1 only**, elevated, on a domain-joined Windows server |
 
 Both bundle **different versions of `Microsoft.Graph.Authentication`**, and .NET cannot load two
 versions of one assembly in a single session. **Run the MCP scripts in a clean `pwsh -NoProfile`
 session**, separate from any session that has imported the EntraGate module or the Microsoft.Graph
 SDK. The MCP scripts guard against this and fail fast with guidance.
+
+`Set-EntraKerberosCloudTrust.ps1` is the one script that does **not** run on PowerShell 7. The
+`AzureADHybridAuthenticationManagement` module ships .NET Framework assemblies and Microsoft
+documents it for a Windows PowerShell prompt, so run it in elevated `powershell.exe` 5.1 on a
+domain-joined Windows server (typically the Microsoft Entra Connect server). The script preflights
+this and refuses to run under PowerShell 7 unless `-AllowPowerShellCore` is passed.
 
 ## Conventions
 
@@ -52,6 +59,15 @@ playbook: [`../docs/entra-mcp-playbook.md`](../docs/entra-mcp-playbook.md).
 | **Activate-EntraPimRoles.ps1** | Interactive **PIM activation / deactivation** across Entra directory roles, PIM-for-Groups (member/owner) and Azure resource roles. Params: `-Action` (Activate/Deactivate/List…/Report), `-Target`, `-Duration` (e.g. `1h30m`), `-Justification`, `-Roles`, `-Ticket*`. Scopes: `RoleAssignmentSchedule.ReadWrite.Directory`, `RoleManagement.ReadWrite.Directory`, `PrivilegedAccess.ReadWrite.AzureADGroup`, … (+ `Az.Accounts`/`Az.Resources` for Azure resources). |
 | **New-EntraBreakGlassAccounts.ps1** | Provisions cloud-only **emergency-access** accounts to Microsoft best practice: permanent active Global Administrator, CA-exclusion group, optional Temporary Access Pass, plus a CA-gap report and Sentinel KQL. Idempotent, `-WhatIf`. Params: `-Count`, `-Prefix`, `-ExclusionGroupName`, `-IssueTap`. Scopes: `User.ReadWrite.All`, `RoleManagement.ReadWrite.Directory`, `Group.ReadWrite.All`, `UserAuthenticationMethod.ReadWrite.All`, `Policy.Read.All`, `Domain.Read.All`. |
 
+## Hybrid identity — on-premises Active Directory
+
+| Script | Purpose · key parameters · rights |
+|---|---|
+| **Set-EntraKerberosCloudTrust.ps1** | Establishes, verifies, rotates or removes **Microsoft Entra Kerberos** in an on-premises AD domain — the trust behind Windows Hello for Business *cloud Kerberos trust*, FIDO2 on-premises SSO, and (with `-SetupCloudTrust`) the Trusted Domain Object used by Azure Files and Azure SQL Managed Instance. Wraps `Set/Get/Remove-AzureADKerberosServer` with a read-only preflight (elevation, module version, FIPS policy, functional levels, DC OS versions, writable-DC coverage per AD site, AES256 Kerberos etypes, existing `AzureADKerberos` objects, certificate-trust conflict), dry-run by default, `-TestOne` canary, idempotent skip, and a read-back that asserts the on-premises and Microsoft Entra objects agree. Params: `-Action` (Status/Create/RotateKey/Remove), `-Domain`, `-UserPrincipalName`, `-SetupCloudTrust`, `-TopLevelNames`, `-CloudEnvironment`, `-Execute`, `-TestOne`, `-LogPath`. Rights: AD **Domain Admins + Enterprise Admins**, Entra **Hybrid Identity Administrator**. No Graph scopes. **Windows PowerShell 5.1, elevated.** |
+
+Client-side enablement (Intune settings catalog or GPO) is deliberately *not* automated — the script
+prints the exact settings to apply when it finishes.
+
 ## Identity governance & hygiene
 
 | Script | Purpose · key parameters · scopes |
@@ -80,6 +96,12 @@ Get-Help ./New-EntraBreakGlassAccounts.ps1 -Full
 # MCP scripts: clean session only
 pwsh -NoProfile
 ./Enable-EntraMcpEnterprise.ps1 -WhatIf
+
+# Cloud Kerberos trust: elevated Windows PowerShell 5.1 on a domain-joined server
+powershell.exe -NoProfile
+.\Set-EntraKerberosCloudTrust.ps1 -Action Status
+.\Set-EntraKerberosCloudTrust.ps1 -Action Create -UserPrincipalName hia@contoso.onmicrosoft.com
+.\Set-EntraKerberosCloudTrust.ps1 -Action Create -UserPrincipalName hia@contoso.onmicrosoft.com -Execute
 ```
 
 See [`../CHANGELOG.md`](../CHANGELOG.md) and the repository [`../README.md`](../README.md) for the EntraGate module itself.
