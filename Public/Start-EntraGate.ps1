@@ -5,8 +5,10 @@ function Start-EntraGate {
   .SYNOPSIS
     Launch the EntraGate dashboard — your gateway to Entra Identity Governance.
   .DESCRIPTION
-    Shows a live dashboard with pending items count, then a menu to navigate
-    into PIM, Access Reviews, Guest Lifecycle, and more.
+    Shows a dashboard of the tenant's governance counters — grouped by severity, each
+    section honest about why it could not be read — then a menu to navigate into PIM,
+    Access Reviews, Guest Lifecycle, and more. The previous run's dashboard is shown at
+    once while the fresh one is collected; [D] in the menu refreshes it.
   .EXAMPLE
     Start-EntraGate
     Start-EntraGate -TenantId "abc-123"
@@ -72,97 +74,48 @@ function Start-EntraGate {
   # Known tenant: refresh its profile quietly. New tenant: offer to save it (interactive only).
   Update-GateProfileFromSignIn -TenantId $tidFull -Account $ctx.Account -TenantName $tenant | Out-Null
 
-  # ── Dashboard counters (best-effort, progress-reporting, time-bounded) ──
-  $dashboard = $null
+  # ── Dashboard (best-effort, progress-reporting, time-bounded) ──
+  # The previous run's snapshot goes up first, marked with its own time, so a customer
+  # tenant shows its picture the moment sign-in completes; the fresh counters replace it
+  # and every counter that changed carries the delta. An explicit -DashboardBudgetSeconds
+  # wins over the tenant's configured budget. -NoDashboard skips all of it until [D].
+  $dashboard      = $null   # the state on screen; $null until something has been collected
+  $snapshot       = $null   # the launch-time snapshot: the baseline every delta is measured against
+  $budgetOverride = $PSBoundParameters.ContainsKey('DashboardBudgetSeconds') ? $DashboardBudgetSeconds : 0
   if (-not $NoDashboard) {
     Write-Host ""
-    $meId = Get-GateUserId
-    $cfg  = Get-GateConfig -TenantId $tidFull
-    # Explicit parameter wins; otherwise the tenant's configured budget. Tenants with
-    # slow governance endpoints can also set "includeReviews": false to skip that scan.
-    $budget = if ($PSBoundParameters.ContainsKey('DashboardBudgetSeconds')) { $DashboardBudgetSeconds }
-              else { [int]$cfg.DashboardBudgetSeconds }
-    $dashboard = Get-GateDashboard -PrincipalId $meId -BudgetSeconds $budget `
-                   -IncludeReviews ([bool]$cfg.IncludeReviews) `
-                   -BreakGlassGroupName $cfg.BreakGlassExclusionGroup -BreakGlassPrefix $cfg.BreakGlassPrefix `
-                   -SecretWindowDays ([int]$cfg.SecretExpiryWindowDays)
+    $snapshot = Import-GateDashboardSnapshot -TenantId $tidFull
+    if ($snapshot) {
+      Show-GateDashboard -State $snapshot -Cached
+      Write-Host ""
+    }
+    $collectArgs = Get-GateDashboardCollectArgs -TenantId $tidFull -BudgetSeconds $budgetOverride
+    $dashboard   = Get-GateDashboard @collectArgs
   }
 
   # ── Display dashboard ──
   Clear-Host
   Show-GateHeader -Account $ctx.Account -TenantName $tenant -TenantId $tidFull
 
-  $c = "`e[38;5;51m"; $g = "`e[38;5;46m"; $y = "`e[38;5;226m"; $red = "`e[38;5;196m"; $d = "`e[38;5;240m"; $r = "`e[0m"
+  $c = "`e[38;5;51m"; $g = "`e[38;5;46m"; $d = "`e[38;5;240m"; $r = "`e[0m"
 
-  Write-Host ""
   if ($NoDashboard) {
-    Write-Host "  ${d}· Dashboard skipped (-NoDashboard)${r}"
+    Write-Host ""
+    Write-Host "  ${d}· Dashboard skipped (-NoDashboard) · D collects it${r}"
   } else {
-    # PIM — $null means the call failed (missing scope), which is not the same as zero.
-    if ($null -eq $dashboard.PimEligible -and $null -eq $dashboard.PimActive) {
-      Write-Host "  ${d}○ PIM roles: n/a ${d}(needs RoleEligibilitySchedule.Read.Directory)${r}"
-    } elseif ($dashboard.PimActive -gt 0) {
-      Write-Host "  ${g}●${r} $($dashboard.PimActive) PIM roles active    ${d}○${r} $($dashboard.PimEligible) eligible"
-    } else {
-      Write-Host "  ${d}○${r} $($dashboard.PimEligible) PIM roles eligible  ${d}(none active)${r}"
-    }
-    # Reviews
-    if ($null -eq $dashboard.ReviewsPending) {
-      Write-Host "  ${d}· Access reviews: n/a${r}"
-    } elseif ($dashboard.ReviewsPending -gt 0) {
-      $daysLeft = if ($dashboard.ReviewsDeadline) { [math]::Max(0, [math]::Round(($dashboard.ReviewsDeadline - [datetime]::Now).TotalDays)) } else { '?' }
-      Write-Host "  ${y}⚠${r} $($dashboard.ReviewsPending) access reviews pending ${d}(due in $daysLeft days) · menu 2${r}"
-    } else {
-      Write-Host "  ${g}✓${r} No pending access reviews"
-    }
-    # Break-glass
-    if ($dashboard.BreakGlass) {
-      $bg = $dashboard.BreakGlass
-      if ($bg.Total -eq 0) {
-        Write-Host "  ${y}⚠${r} No break-glass accounts found ${d}· menu 3${r}"
-      } elseif ($bg.Issues -gt 0 -or $bg.Total -lt 2) {
-        Write-Host "  ${red}⚠${r} Break-glass: $($bg.Issues) of $($bg.Total) need attention ${d}· menu 3${r}"
-      } else {
-        Write-Host "  ${g}✓${r} $($bg.Total) break-glass accounts healthy"
-      }
-    } else {
-      Write-Host "  ${d}· Break-glass: n/a${r}"
-    }
-    # Risky users — $null may also mean "no Entra P2"; never render that as zero risk.
-    if ($null -eq $dashboard.RiskyUsers) {
-      Write-Host "  ${d}· Risky users: n/a (needs Entra P2 + IdentityRiskyUser.Read.All)${r}"
-    } elseif ($dashboard.RiskyUsers.Total -gt 0) {
-      $hi = $dashboard.RiskyUsers.High -gt 0 ? " ${d}($($dashboard.RiskyUsers.High) high)${r}" : ''
-      Write-Host "  ${red}⚠${r} $($dashboard.RiskyUsers.Total) users at risk$hi ${d}· menu 7${r}"
-    } else {
-      Write-Host "  ${g}✓${r} No users at risk"
-    }
-    # App credentials
-    if ($null -eq $dashboard.Secrets) {
-      Write-Host "  ${d}· App credentials: n/a${r}"
-    } elseif (($dashboard.Secrets.Expired + $dashboard.Secrets.Expiring) -gt 0) {
-      Write-Host "  ${y}⚠${r} App credentials: $($dashboard.Secrets.Expired) expired, $($dashboard.Secrets.Expiring) expiring ${d}(≤$($dashboard.Secrets.WindowDays)d) · menu 8${r}"
-    } else {
-      Write-Host "  ${g}✓${r} No app credentials expiring ${d}(≤$($dashboard.Secrets.WindowDays)d)${r}"
-    }
-    # Conditional Access
-    if ($null -eq $dashboard.CaPolicies) {
-      Write-Host "  ${d}· CA policies: n/a (needs Policy.Read.All)${r}"
-    } else {
-      $caExtra = @()
-      if ($dashboard.CaPolicies.ReportOnly -gt 0) { $caExtra += "$($dashboard.CaPolicies.ReportOnly) report-only" }
-      if ($dashboard.CaPolicies.Disabled -gt 0)   { $caExtra += "$($dashboard.CaPolicies.Disabled) disabled" }
-      $caTail = $caExtra.Count -gt 0 ? " ${d}($($caExtra -join ' · '))${r}" : ''
-      Write-Host "  ${g}●${r} $($dashboard.CaPolicies.Enabled) CA policies enabled$caTail"
-    }
-
-    if (@($dashboard.Partial).Count -gt 0) {
-      Write-Host "  ${d}· incomplete: $($dashboard.Partial -join ', ')${r}"
-      Write-Host "  ${d}  raise dashboardBudgetSeconds in $(Get-GateConfigPath), or use -NoDashboard${r}"
-    }
+    Show-GateDashboard -State $dashboard -Previous $snapshot
+    Save-GateDashboardSnapshot -State $dashboard | Out-Null
   }
 
   # ── Menu loop ──
+
+  # The module's own manifest, captured while this module instance is still intact. [R]
+  # reloads by this PATH, never by name: by name, a session launched from a worktree
+  # (tools/Start-EntraGateSession.ps1) silently gets the installed module instead of the
+  # tree it was started from, and two EntraGate instances stay loaded.
+  $moduleBase = if ($MyInvocation.MyCommand.Module) { $MyInvocation.MyCommand.Module.ModuleBase }
+                else { Split-Path -Parent $PSScriptRoot }
+  $manifest   = Join-Path $moduleBase 'EntraGate.psd1'
 
   $menuRunning     = $true
   $reloadRequested = $false
@@ -180,6 +133,7 @@ function Start-EntraGate {
     Write-Host "  ${g}▸${r} 7  Risky Users ${d}(identity protection)${r}"
     Write-Host "  ${g}▸${r} 8  Apps & Licenses ${d}(expiring secrets · SKUs)${r}"
     Write-Host "    9  Session & Auth"
+    Write-Host "    D  Refresh dashboard"
     Write-Host "    T  Change tenant ${d}(saved profiles)${r}"
     Write-Host "    Q  Quit"
     Write-Host ""
@@ -194,6 +148,14 @@ function Start-EntraGate {
         '1' {
           Write-Host ""
           Invoke-GatePim -TenantId $TenantId
+          # The PIM line on screen is stale now: an activation (or deactivation) changed the
+          # active count and the soonest expiry. Re-collect that section only — two or three Graph
+          # calls, not a full collection — and redraw below the activation output, so what
+          # PIM just printed does not scroll away. Nothing to update under -NoDashboard.
+          if ($dashboard -and $null -ne $dashboard.CollectedAt) {
+            $collectArgs = Get-GateDashboardCollectArgs -TenantId $tidFull -BudgetSeconds $budgetOverride
+            $dashboard   = Update-GateDashboardView -CollectArgs $collectArgs -State $dashboard -Previous $snapshot -Section Pim
+          }
         }
         '2' {
           Write-Host ""
@@ -253,18 +215,26 @@ function Start-EntraGate {
             '^[Rr]$' {
               # A running pwsh keeps the module code it started with — edits on disk (the
               # symlinked working tree) are invisible until re-import. Reload here so a code
-              # change never requires hunting for a new terminal.
-              Write-Cyber "Reloading EntraGate from disk..." 'INFO' 'Cyan'
-              try {
-                Import-Module EntraGate -Force -ErrorAction Stop
-                $reloadRequested = $true
-                $menuRunning = $false
-              } catch {
-                Write-Cyber "Reload failed: $($_.Exception.Message)" 'ERR' 'Red'
-              }
+              # change never requires hunting for a new terminal. Only the flags are set:
+              # the import itself happens in the restart block after the menu loop, because
+              # Import-Module -Force removes THIS module instance — private helpers included —
+              # while this function is still running. Importing here used to leave the loop
+              # and the restart block calling Write-Cyber in a scope where it no longer
+              # existed ("The term 'Write-Cyber' is not recognized"), dropping the operator
+              # to the prompt.
+              $reloadRequested = $true
+              $menuRunning     = $false
             }
             '^[Dd]$' { Disconnect-MgGraph -ErrorAction SilentlyContinue | Out-Null; Write-Cyber "Disconnected." 'OK' 'Green'; $menuRunning = $false }
           }
+        }
+        { $_ -match '^[Dd]$' } {
+          # Refresh: re-collect every section within the budget and redraw the screen.
+          # Deltas stay relative to the snapshot shown at launch, not to the last refresh —
+          # "what changed since I was last here" is the question, not "since a minute ago".
+          $collectArgs = Get-GateDashboardCollectArgs -TenantId $tidFull -BudgetSeconds $budgetOverride
+          $dashboard   = Update-GateDashboardView -CollectArgs $collectArgs -Previous $snapshot -ClearScreen `
+                           -HeaderArgs @{ Account = $ctx.Account; TenantName = $tenant; TenantId = $tidFull }
         }
         { $_ -match '^[Tt]$' } {
           # Change tenant: pick a saved profile (or type another tenant) and restart the
@@ -320,8 +290,31 @@ function Start-EntraGate {
     elseif ($TenantId) { $restart.TenantId = $TenantId }
     if ($PSBoundParameters.ContainsKey('NoDashboard'))            { $restart.NoDashboard = $NoDashboard }
     if ($PSBoundParameters.ContainsKey('DashboardBudgetSeconds')) { $restart.DashboardBudgetSeconds = $DashboardBudgetSeconds }
-    if ($reloadRequested) { Write-Cyber "Module reloaded — restarting EntraGate." 'OK' 'Green' }
-    else                  { Write-Cyber "Switching tenant — a browser opens to sign in to $switchLabel." 'AUTH' 'Yellow' }
+    if ($switchTenant) {
+      Write-Cyber "Switching tenant — a browser opens to sign in to $switchLabel." 'AUTH' 'Yellow'
+    } else {
+      Write-Cyber "Reloading EntraGate from $manifest ..." 'INFO' 'Cyan'
+      # From here on, built-in cmdlets only. Import-Module -Force tears this module instance
+      # down the moment it returns — Write-Cyber and every Get-Gate*/Test-Gate* helper are
+      # gone even though this function is still on the stack (the old [R] handler crashed
+      # exactly there). The manifest PATH keeps a worktree session on its own tree; -Global
+      # puts the exports back in the global session state so `gate` keeps working at the
+      # prompt afterwards. Tests/StartEntraGate.Tests.ps1 enforces both with an AST check.
+      try {
+        Import-Module $manifest -Force -Global -ErrorAction Stop
+      } catch {
+        Write-Host '[' -NoNewline -ForegroundColor DarkGray
+        Write-Host 'ERR' -NoNewline -ForegroundColor Red
+        Write-Host '] ' -NoNewline -ForegroundColor DarkGray
+        Write-Host "Reload failed: $($_.Exception.Message)" -ForegroundColor Red
+        Write-Host "      Fix the code and start gate again — this session cannot go back to the menu: the module it was running is unloaded." -ForegroundColor DarkGray
+        return
+      }
+      Write-Host '[' -NoNewline -ForegroundColor DarkGray
+      Write-Host 'OK' -NoNewline -ForegroundColor Green
+      Write-Host '] ' -NoNewline -ForegroundColor DarkGray
+      Write-Host 'Module reloaded — restarting EntraGate.' -ForegroundColor Green
+    }
     EntraGate\Start-EntraGate @restart
     return
   }
