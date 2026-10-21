@@ -1,0 +1,1263 @@
+{
+  "version": "Notebook/1.0",
+  "items": [
+    {
+      "type": 1,
+      "content": {
+        "json": "## PIM Activation Monitor\nEvery successful Privileged Identity Management activation in the selected range, where it came from, and how sensitive the role is.\nLamps: **Critical** (red) = control-plane roles that can take over the tenant, **High** (yellow) = management-plane roles, **Standard** (green) = everything else. Edit the two role lists above to match your tier model.\nLocation is resolved from sign-in logs by IP address; activations from an IP with no recent sign-in show as *Unknown*. Times are UTC."
+      },
+      "name": "header"
+    },
+    {
+      "type": 9,
+      "content": {
+        "version": "KqlParameterItem/1.0",
+        "parameters": [
+          {
+            "id": "8d1c3d6e-4f7a-4b1c-9d2e-0a1b2c3d4e01",
+            "version": "KqlParameterItem/1.0",
+            "name": "Subscription",
+            "type": 6,
+            "isRequired": true,
+            "query": "resources\r\n| where type =~ 'microsoft.operationalinsights/workspaces'\r\n| summarize by subscriptionId\r\n| project value = strcat('/subscriptions/', subscriptionId), label = subscriptionId",
+            "crossComponentResources": [
+              "value::selected"
+            ],
+            "typeSettings": {
+              "additionalResourceOptions": []
+            },
+            "queryType": 1,
+            "resourceType": "microsoft.resourcegraph/resources"
+          },
+          {
+            "id": "8d1c3d6e-4f7a-4b1c-9d2e-0a1b2c3d4e02",
+            "version": "KqlParameterItem/1.0",
+            "name": "Workspace",
+            "label": "Log Analytics workspace",
+            "type": 5,
+            "isRequired": true,
+            "query": "resources\r\n| where type =~ 'microsoft.operationalinsights/workspaces'\r\n| project id",
+            "crossComponentResources": [
+              "{Subscription}"
+            ],
+            "typeSettings": {
+              "additionalResourceOptions": []
+            },
+            "queryType": 1,
+            "resourceType": "microsoft.resourcegraph/resources"
+          },
+          {
+            "id": "8d1c3d6e-4f7a-4b1c-9d2e-0a1b2c3d4e03",
+            "version": "KqlParameterItem/1.0",
+            "name": "TimeRange",
+            "label": "Time range",
+            "type": 4,
+            "isRequired": true,
+            "value": {
+              "durationMs": 2592000000
+            },
+            "typeSettings": {
+              "selectableValues": [
+                {
+                  "durationMs": 3600000
+                },
+                {
+                  "durationMs": 14400000
+                },
+                {
+                  "durationMs": 43200000
+                },
+                {
+                  "durationMs": 86400000
+                },
+                {
+                  "durationMs": 259200000
+                },
+                {
+                  "durationMs": 604800000
+                },
+                {
+                  "durationMs": 1209600000
+                },
+                {
+                  "durationMs": 2592000000
+                },
+                {
+                  "durationMs": 5184000000
+                },
+                {
+                  "durationMs": 7776000000
+                }
+              ],
+              "allowCustom": true
+            }
+          },
+          {
+            "id": "8d1c3d6e-4f7a-4b1c-9d2e-0a1b2c3d4e04",
+            "version": "KqlParameterItem/1.0",
+            "name": "Severity",
+            "type": 2,
+            "isRequired": true,
+            "multiSelect": true,
+            "quote": "'",
+            "delimiter": ",",
+            "jsonData": "[{\"value\":\"Critical\",\"label\":\"Critical (red)\"},{\"value\":\"High\",\"label\":\"High (yellow)\"},{\"value\":\"Standard\",\"label\":\"Standard (green)\"}]",
+            "value": [
+              "value::all"
+            ],
+            "typeSettings": {
+              "additionalResourceOptions": [
+                "value::all"
+              ],
+              "selectAllValue": "*",
+              "showDefault": false
+            }
+          },
+          {
+            "id": "8d1c3d6e-4f7a-4b1c-9d2e-0a1b2c3d4e05",
+            "version": "KqlParameterItem/1.0",
+            "name": "Scope",
+            "type": 2,
+            "isRequired": true,
+            "multiSelect": true,
+            "quote": "'",
+            "delimiter": ",",
+            "jsonData": "[{\"value\":\"Entra role\",\"label\":\"Entra roles\"},{\"value\":\"Group\",\"label\":\"PIM for Groups\"},{\"value\":\"Azure resource\",\"label\":\"Azure resources\"}]",
+            "value": [
+              "value::all"
+            ],
+            "typeSettings": {
+              "additionalResourceOptions": [
+                "value::all"
+              ],
+              "selectAllValue": "*",
+              "showDefault": false
+            }
+          },
+          {
+            "id": "8d1c3d6e-4f7a-4b1c-9d2e-0a1b2c3d4e06",
+            "version": "KqlParameterItem/1.0",
+            "name": "Users",
+            "type": 2,
+            "isRequired": true,
+            "multiSelect": true,
+            "quote": "'",
+            "delimiter": ",",
+            "query": "AuditLogs\n| where TimeGenerated {TimeRange}\n| where LoggedByService =~ 'PIM' and OperationName =~ 'Add member to role completed (PIM activation)'\n| extend User = tolower(tostring(InitiatedBy.user.userPrincipalName))\n| where isnotempty(User)\n| summarize Count = count() by User\n| order by Count desc, User asc\n| project Value = User, Label = strcat(User, ' (', Count, ')')",
+            "value": [
+              "value::all"
+            ],
+            "typeSettings": {
+              "additionalResourceOptions": [
+                "value::all"
+              ],
+              "selectAllValue": "*",
+              "showDefault": false
+            },
+            "timeContext": {
+              "durationMs": 0
+            },
+            "timeContextFromParameter": "TimeRange",
+            "queryType": 0,
+            "resourceType": "microsoft.operationalinsights/workspaces",
+            "crossComponentResources": [
+              "{Workspace}"
+            ]
+          },
+          {
+            "id": "8d1c3d6e-4f7a-4b1c-9d2e-0a1b2c3d4e07",
+            "version": "KqlParameterItem/1.0",
+            "name": "CriticalRoles",
+            "label": "Critical roles (red)",
+            "type": 1,
+            "isRequired": true,
+            "description": "Comma-separated role or PIM group names classified as Critical. Case-insensitive.",
+            "value": "Global Administrator, Privileged Role Administrator, Privileged Authentication Administrator, Hybrid Identity Administrator, Partner Tier2 Support, Partner Tier1 Support, Domain Name Administrator, External Identity Provider Administrator, Application Administrator, Cloud Application Administrator, Conditional Access Administrator, Directory Synchronization Accounts, Owner, User Access Administrator, Role Based Access Control Administrator"
+          },
+          {
+            "id": "8d1c3d6e-4f7a-4b1c-9d2e-0a1b2c3d4e08",
+            "version": "KqlParameterItem/1.0",
+            "name": "HighRoles",
+            "label": "High roles (yellow)",
+            "type": 1,
+            "isRequired": true,
+            "description": "Comma-separated role or PIM group names classified as High. Everything else is Standard (green).",
+            "value": "Security Administrator, Security Operator, Authentication Administrator, Authentication Policy Administrator, User Administrator, Groups Administrator, Helpdesk Administrator, Password Administrator, Exchange Administrator, SharePoint Administrator, Teams Administrator, Intune Administrator, Compliance Administrator, Identity Governance Administrator, Lifecycle Workflows Administrator, Attribute Assignment Administrator, Azure DevOps Administrator, Global Reader, Directory Writers, Contributor, Key Vault Administrator"
+          },
+          {
+            "id": "8d1c3d6e-4f7a-4b1c-9d2e-0a1b2c3d4e09",
+            "version": "KqlParameterItem/1.0",
+            "name": "HomeCountry",
+            "label": "Home country (blank = auto)",
+            "type": 1,
+            "description": "Two-letter country code, e.g. NO. Blank uses the most common activation country in the selected range.",
+            "value": ""
+          }
+        ],
+        "style": "pills",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces"
+      },
+      "name": "parameters"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "// ---- PIM Activation Monitor: shared base (generated, do not edit per step) ----\nlet CriticalRoles = split(tolower(replace_regex(trim(@'\\s+', '{CriticalRoles}'), @'\\s*,\\s*', ',')), ',');\nlet HighRoles     = split(tolower(replace_regex(trim(@'\\s+', '{HighRoles}'),     @'\\s*,\\s*', ',')), ',');\nlet HomeCountryParam = toupper(trim(@'\\s+', '{HomeCountry}'));\n// IP -> geo lookup from sign-in logs (AuditLogs carries no location). Looks back 7 days\n// before the selected range so the IP that performed the activation is usually known.\nlet IpGeo = SigninLogs\n| where TimeGenerated between (datetime({TimeRange:start}) - 7d .. datetime({TimeRange:end}))\n| where isnotempty(IPAddress) and isnotempty(tostring(LocationDetails.countryOrRegion))\n| summarize arg_max(TimeGenerated, LocationDetails) by IPAddress\n| project IPAddress,\n          Country   = toupper(tostring(LocationDetails.countryOrRegion)),\n          City      = tostring(LocationDetails.city),\n          Latitude  = toreal(LocationDetails.geoCoordinates.latitude),\n          Longitude = toreal(LocationDetails.geoCoordinates.longitude);\nlet Raw = materialize(AuditLogs\n| where TimeGenerated {TimeRange}\n| where LoggedByService =~ 'PIM'\n| where OperationName =~ 'Add member to role completed (PIM activation)'\n| where Result =~ 'success'\n| mv-apply R = TargetResources on (\n    summarize Role        = take_anyif(tostring(R.displayName), R.type =~ 'Role'),\n              RoleId      = take_anyif(tostring(R.id), R.type =~ 'Role'),\n              TargetGroup = take_anyif(tostring(R.displayName), R.type =~ 'Group'),\n              TargetUser  = take_anyif(tostring(R.userPrincipalName), R.type =~ 'User'))\n| mv-apply D = AdditionalDetails on (\n    summarize Justification    = take_anyif(tostring(D.value), D.key =~ 'Justification'),\n              DetailIp         = take_anyif(tostring(D.value), D.key =~ 'ipaddr'),\n              StartTime        = take_anyif(todatetime(D.value), D.key =~ 'StartTime'),\n              ExpirationTime   = take_anyif(todatetime(D.value), D.key =~ 'ExpirationTime'),\n              MfaAuthenticated = take_anyif(tostring(D.value), D.key =~ 'IsAuthenticatedWithMfa'),\n              ApprovalRequired = take_anyif(tostring(D.value), D.key =~ 'IsActivationRequireApproval'),\n              UserAgent        = take_anyif(tostring(D.value), D.key =~ 'UserAgent'),\n              RequestId        = take_anyif(tostring(D.value), D.key =~ 'RoleAssignmentRequestId'))\n| extend User            = tolower(coalesce(tostring(InitiatedBy.user.userPrincipalName), TargetUser))\n| extend UserDisplayName = coalesce(tostring(InitiatedBy.user.displayName), User)\n| extend IPAddress       = coalesce(DetailIp, tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress))\n| extend Scope = case(Category =~ 'RoleManagement',     'Entra role',\n                      Category =~ 'GroupManagement',    'Group',\n                      Category =~ 'ResourceManagement', 'Azure resource',\n                      Category)\n| extend Severity = case(set_has_element(CriticalRoles, tolower(Role)) or set_has_element(CriticalRoles, tolower(TargetGroup)), 'Critical',\n                         set_has_element(HighRoles,     tolower(Role)) or set_has_element(HighRoles,     tolower(TargetGroup)), 'High',\n                         'Standard')\n| extend SeverityRank = case(Severity == 'Critical', 0, Severity == 'High', 1, 2)\n| extend Role = iff(Scope == 'Group' and isnotempty(TargetGroup), strcat(TargetGroup, ' / ', Role), Role)\n| extend DurationHours = round((ExpirationTime - StartTime) / 1h, 1)\n| extend MfaAuthenticated = iff(MfaAuthenticated =~ 'True', 'Yes', 'No')\n| extend ApprovalRequired = iff(ApprovalRequired =~ 'True', 'Yes', 'No')\n| join kind=leftouter IpGeo on IPAddress\n| project-away IPAddress1\n| extend Country = iff(isempty(Country), 'Unknown', Country));\n// Home country: explicit parameter, otherwise the most common country in the range.\nlet HomeCountry = iff(isnotempty(HomeCountryParam), HomeCountryParam,\n    toscalar(Raw | where Country != 'Unknown' | summarize c = count() by Country | top 1 by c | project Country));\nlet Activations = Raw\n| extend HomeCountry = HomeCountry\n| extend OutsideHome = Country != 'Unknown' and Country != HomeCountry\n| extend OffHours = hourofday(TimeGenerated) < 6 or hourofday(TimeGenerated) >= 18 or dayofweek(TimeGenerated) in (0d, 6d)\n| where '*' in ({Severity}) or Severity in ({Severity})\n| where '*' in ({Scope})    or Scope    in ({Scope})\n| where '*' in ({Users})    or User     in ({Users});\nlet s = Activations ;\ns\n| summarize Count = count()\n| extend Title = 'All activations',\n         Trend = toscalar(s\n                  | make-series T = count() default = 0 on TimeGenerated\n                    from datetime({TimeRange:start}) to datetime({TimeRange:end}) step {TimeRange:grain}\n                  | project T)\n| project Title, Count, Trend\n",
+        "size": 4,
+        "title": "",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "tiles",
+        "tileSettings": {
+          "titleContent": {
+            "columnMatch": "Title",
+            "formatter": 1
+          },
+          "leftContent": {
+            "columnMatch": "Count",
+            "formatter": 12,
+            "formatOptions": {
+              "palette": "blue"
+            },
+            "numberFormat": {
+              "unit": 17,
+              "options": {
+                "style": "decimal",
+                "maximumFractionDigits": 0
+              }
+            }
+          },
+          "secondaryContent": {
+            "columnMatch": "Trend",
+            "formatter": 9,
+            "formatOptions": {
+              "min": 0,
+              "palette": "blue"
+            }
+          },
+          "showBorder": true,
+          "size": "auto"
+        }
+      },
+      "name": "tile-total",
+      "customWidth": "25"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "// ---- PIM Activation Monitor: shared base (generated, do not edit per step) ----\nlet CriticalRoles = split(tolower(replace_regex(trim(@'\\s+', '{CriticalRoles}'), @'\\s*,\\s*', ',')), ',');\nlet HighRoles     = split(tolower(replace_regex(trim(@'\\s+', '{HighRoles}'),     @'\\s*,\\s*', ',')), ',');\nlet HomeCountryParam = toupper(trim(@'\\s+', '{HomeCountry}'));\n// IP -> geo lookup from sign-in logs (AuditLogs carries no location). Looks back 7 days\n// before the selected range so the IP that performed the activation is usually known.\nlet IpGeo = SigninLogs\n| where TimeGenerated between (datetime({TimeRange:start}) - 7d .. datetime({TimeRange:end}))\n| where isnotempty(IPAddress) and isnotempty(tostring(LocationDetails.countryOrRegion))\n| summarize arg_max(TimeGenerated, LocationDetails) by IPAddress\n| project IPAddress,\n          Country   = toupper(tostring(LocationDetails.countryOrRegion)),\n          City      = tostring(LocationDetails.city),\n          Latitude  = toreal(LocationDetails.geoCoordinates.latitude),\n          Longitude = toreal(LocationDetails.geoCoordinates.longitude);\nlet Raw = materialize(AuditLogs\n| where TimeGenerated {TimeRange}\n| where LoggedByService =~ 'PIM'\n| where OperationName =~ 'Add member to role completed (PIM activation)'\n| where Result =~ 'success'\n| mv-apply R = TargetResources on (\n    summarize Role        = take_anyif(tostring(R.displayName), R.type =~ 'Role'),\n              RoleId      = take_anyif(tostring(R.id), R.type =~ 'Role'),\n              TargetGroup = take_anyif(tostring(R.displayName), R.type =~ 'Group'),\n              TargetUser  = take_anyif(tostring(R.userPrincipalName), R.type =~ 'User'))\n| mv-apply D = AdditionalDetails on (\n    summarize Justification    = take_anyif(tostring(D.value), D.key =~ 'Justification'),\n              DetailIp         = take_anyif(tostring(D.value), D.key =~ 'ipaddr'),\n              StartTime        = take_anyif(todatetime(D.value), D.key =~ 'StartTime'),\n              ExpirationTime   = take_anyif(todatetime(D.value), D.key =~ 'ExpirationTime'),\n              MfaAuthenticated = take_anyif(tostring(D.value), D.key =~ 'IsAuthenticatedWithMfa'),\n              ApprovalRequired = take_anyif(tostring(D.value), D.key =~ 'IsActivationRequireApproval'),\n              UserAgent        = take_anyif(tostring(D.value), D.key =~ 'UserAgent'),\n              RequestId        = take_anyif(tostring(D.value), D.key =~ 'RoleAssignmentRequestId'))\n| extend User            = tolower(coalesce(tostring(InitiatedBy.user.userPrincipalName), TargetUser))\n| extend UserDisplayName = coalesce(tostring(InitiatedBy.user.displayName), User)\n| extend IPAddress       = coalesce(DetailIp, tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress))\n| extend Scope = case(Category =~ 'RoleManagement',     'Entra role',\n                      Category =~ 'GroupManagement',    'Group',\n                      Category =~ 'ResourceManagement', 'Azure resource',\n                      Category)\n| extend Severity = case(set_has_element(CriticalRoles, tolower(Role)) or set_has_element(CriticalRoles, tolower(TargetGroup)), 'Critical',\n                         set_has_element(HighRoles,     tolower(Role)) or set_has_element(HighRoles,     tolower(TargetGroup)), 'High',\n                         'Standard')\n| extend SeverityRank = case(Severity == 'Critical', 0, Severity == 'High', 1, 2)\n| extend Role = iff(Scope == 'Group' and isnotempty(TargetGroup), strcat(TargetGroup, ' / ', Role), Role)\n| extend DurationHours = round((ExpirationTime - StartTime) / 1h, 1)\n| extend MfaAuthenticated = iff(MfaAuthenticated =~ 'True', 'Yes', 'No')\n| extend ApprovalRequired = iff(ApprovalRequired =~ 'True', 'Yes', 'No')\n| join kind=leftouter IpGeo on IPAddress\n| project-away IPAddress1\n| extend Country = iff(isempty(Country), 'Unknown', Country));\n// Home country: explicit parameter, otherwise the most common country in the range.\nlet HomeCountry = iff(isnotempty(HomeCountryParam), HomeCountryParam,\n    toscalar(Raw | where Country != 'Unknown' | summarize c = count() by Country | top 1 by c | project Country));\nlet Activations = Raw\n| extend HomeCountry = HomeCountry\n| extend OutsideHome = Country != 'Unknown' and Country != HomeCountry\n| extend OffHours = hourofday(TimeGenerated) < 6 or hourofday(TimeGenerated) >= 18 or dayofweek(TimeGenerated) in (0d, 6d)\n| where '*' in ({Severity}) or Severity in ({Severity})\n| where '*' in ({Scope})    or Scope    in ({Scope})\n| where '*' in ({Users})    or User     in ({Users});\nlet s = Activations | where Severity == 'Critical';\ns\n| summarize Count = count()\n| extend Title = 'Critical (red)',\n         Trend = toscalar(s\n                  | make-series T = count() default = 0 on TimeGenerated\n                    from datetime({TimeRange:start}) to datetime({TimeRange:end}) step {TimeRange:grain}\n                  | project T)\n| project Title, Count, Trend\n",
+        "size": 4,
+        "title": "",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "tiles",
+        "tileSettings": {
+          "titleContent": {
+            "columnMatch": "Title",
+            "formatter": 1
+          },
+          "leftContent": {
+            "columnMatch": "Count",
+            "formatter": 12,
+            "formatOptions": {
+              "palette": "redBright"
+            },
+            "numberFormat": {
+              "unit": 17,
+              "options": {
+                "style": "decimal",
+                "maximumFractionDigits": 0
+              }
+            }
+          },
+          "secondaryContent": {
+            "columnMatch": "Trend",
+            "formatter": 9,
+            "formatOptions": {
+              "min": 0,
+              "palette": "redBright"
+            }
+          },
+          "showBorder": true,
+          "size": "auto"
+        }
+      },
+      "name": "tile-critical",
+      "customWidth": "25"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "// ---- PIM Activation Monitor: shared base (generated, do not edit per step) ----\nlet CriticalRoles = split(tolower(replace_regex(trim(@'\\s+', '{CriticalRoles}'), @'\\s*,\\s*', ',')), ',');\nlet HighRoles     = split(tolower(replace_regex(trim(@'\\s+', '{HighRoles}'),     @'\\s*,\\s*', ',')), ',');\nlet HomeCountryParam = toupper(trim(@'\\s+', '{HomeCountry}'));\n// IP -> geo lookup from sign-in logs (AuditLogs carries no location). Looks back 7 days\n// before the selected range so the IP that performed the activation is usually known.\nlet IpGeo = SigninLogs\n| where TimeGenerated between (datetime({TimeRange:start}) - 7d .. datetime({TimeRange:end}))\n| where isnotempty(IPAddress) and isnotempty(tostring(LocationDetails.countryOrRegion))\n| summarize arg_max(TimeGenerated, LocationDetails) by IPAddress\n| project IPAddress,\n          Country   = toupper(tostring(LocationDetails.countryOrRegion)),\n          City      = tostring(LocationDetails.city),\n          Latitude  = toreal(LocationDetails.geoCoordinates.latitude),\n          Longitude = toreal(LocationDetails.geoCoordinates.longitude);\nlet Raw = materialize(AuditLogs\n| where TimeGenerated {TimeRange}\n| where LoggedByService =~ 'PIM'\n| where OperationName =~ 'Add member to role completed (PIM activation)'\n| where Result =~ 'success'\n| mv-apply R = TargetResources on (\n    summarize Role        = take_anyif(tostring(R.displayName), R.type =~ 'Role'),\n              RoleId      = take_anyif(tostring(R.id), R.type =~ 'Role'),\n              TargetGroup = take_anyif(tostring(R.displayName), R.type =~ 'Group'),\n              TargetUser  = take_anyif(tostring(R.userPrincipalName), R.type =~ 'User'))\n| mv-apply D = AdditionalDetails on (\n    summarize Justification    = take_anyif(tostring(D.value), D.key =~ 'Justification'),\n              DetailIp         = take_anyif(tostring(D.value), D.key =~ 'ipaddr'),\n              StartTime        = take_anyif(todatetime(D.value), D.key =~ 'StartTime'),\n              ExpirationTime   = take_anyif(todatetime(D.value), D.key =~ 'ExpirationTime'),\n              MfaAuthenticated = take_anyif(tostring(D.value), D.key =~ 'IsAuthenticatedWithMfa'),\n              ApprovalRequired = take_anyif(tostring(D.value), D.key =~ 'IsActivationRequireApproval'),\n              UserAgent        = take_anyif(tostring(D.value), D.key =~ 'UserAgent'),\n              RequestId        = take_anyif(tostring(D.value), D.key =~ 'RoleAssignmentRequestId'))\n| extend User            = tolower(coalesce(tostring(InitiatedBy.user.userPrincipalName), TargetUser))\n| extend UserDisplayName = coalesce(tostring(InitiatedBy.user.displayName), User)\n| extend IPAddress       = coalesce(DetailIp, tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress))\n| extend Scope = case(Category =~ 'RoleManagement',     'Entra role',\n                      Category =~ 'GroupManagement',    'Group',\n                      Category =~ 'ResourceManagement', 'Azure resource',\n                      Category)\n| extend Severity = case(set_has_element(CriticalRoles, tolower(Role)) or set_has_element(CriticalRoles, tolower(TargetGroup)), 'Critical',\n                         set_has_element(HighRoles,     tolower(Role)) or set_has_element(HighRoles,     tolower(TargetGroup)), 'High',\n                         'Standard')\n| extend SeverityRank = case(Severity == 'Critical', 0, Severity == 'High', 1, 2)\n| extend Role = iff(Scope == 'Group' and isnotempty(TargetGroup), strcat(TargetGroup, ' / ', Role), Role)\n| extend DurationHours = round((ExpirationTime - StartTime) / 1h, 1)\n| extend MfaAuthenticated = iff(MfaAuthenticated =~ 'True', 'Yes', 'No')\n| extend ApprovalRequired = iff(ApprovalRequired =~ 'True', 'Yes', 'No')\n| join kind=leftouter IpGeo on IPAddress\n| project-away IPAddress1\n| extend Country = iff(isempty(Country), 'Unknown', Country));\n// Home country: explicit parameter, otherwise the most common country in the range.\nlet HomeCountry = iff(isnotempty(HomeCountryParam), HomeCountryParam,\n    toscalar(Raw | where Country != 'Unknown' | summarize c = count() by Country | top 1 by c | project Country));\nlet Activations = Raw\n| extend HomeCountry = HomeCountry\n| extend OutsideHome = Country != 'Unknown' and Country != HomeCountry\n| extend OffHours = hourofday(TimeGenerated) < 6 or hourofday(TimeGenerated) >= 18 or dayofweek(TimeGenerated) in (0d, 6d)\n| where '*' in ({Severity}) or Severity in ({Severity})\n| where '*' in ({Scope})    or Scope    in ({Scope})\n| where '*' in ({Users})    or User     in ({Users});\nlet s = Activations | where Severity == 'High';\ns\n| summarize Count = count()\n| extend Title = 'High (yellow)',\n         Trend = toscalar(s\n                  | make-series T = count() default = 0 on TimeGenerated\n                    from datetime({TimeRange:start}) to datetime({TimeRange:end}) step {TimeRange:grain}\n                  | project T)\n| project Title, Count, Trend\n",
+        "size": 4,
+        "title": "",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "tiles",
+        "tileSettings": {
+          "titleContent": {
+            "columnMatch": "Title",
+            "formatter": 1
+          },
+          "leftContent": {
+            "columnMatch": "Count",
+            "formatter": 12,
+            "formatOptions": {
+              "palette": "yellow"
+            },
+            "numberFormat": {
+              "unit": 17,
+              "options": {
+                "style": "decimal",
+                "maximumFractionDigits": 0
+              }
+            }
+          },
+          "secondaryContent": {
+            "columnMatch": "Trend",
+            "formatter": 9,
+            "formatOptions": {
+              "min": 0,
+              "palette": "yellow"
+            }
+          },
+          "showBorder": true,
+          "size": "auto"
+        }
+      },
+      "name": "tile-high",
+      "customWidth": "25"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "// ---- PIM Activation Monitor: shared base (generated, do not edit per step) ----\nlet CriticalRoles = split(tolower(replace_regex(trim(@'\\s+', '{CriticalRoles}'), @'\\s*,\\s*', ',')), ',');\nlet HighRoles     = split(tolower(replace_regex(trim(@'\\s+', '{HighRoles}'),     @'\\s*,\\s*', ',')), ',');\nlet HomeCountryParam = toupper(trim(@'\\s+', '{HomeCountry}'));\n// IP -> geo lookup from sign-in logs (AuditLogs carries no location). Looks back 7 days\n// before the selected range so the IP that performed the activation is usually known.\nlet IpGeo = SigninLogs\n| where TimeGenerated between (datetime({TimeRange:start}) - 7d .. datetime({TimeRange:end}))\n| where isnotempty(IPAddress) and isnotempty(tostring(LocationDetails.countryOrRegion))\n| summarize arg_max(TimeGenerated, LocationDetails) by IPAddress\n| project IPAddress,\n          Country   = toupper(tostring(LocationDetails.countryOrRegion)),\n          City      = tostring(LocationDetails.city),\n          Latitude  = toreal(LocationDetails.geoCoordinates.latitude),\n          Longitude = toreal(LocationDetails.geoCoordinates.longitude);\nlet Raw = materialize(AuditLogs\n| where TimeGenerated {TimeRange}\n| where LoggedByService =~ 'PIM'\n| where OperationName =~ 'Add member to role completed (PIM activation)'\n| where Result =~ 'success'\n| mv-apply R = TargetResources on (\n    summarize Role        = take_anyif(tostring(R.displayName), R.type =~ 'Role'),\n              RoleId      = take_anyif(tostring(R.id), R.type =~ 'Role'),\n              TargetGroup = take_anyif(tostring(R.displayName), R.type =~ 'Group'),\n              TargetUser  = take_anyif(tostring(R.userPrincipalName), R.type =~ 'User'))\n| mv-apply D = AdditionalDetails on (\n    summarize Justification    = take_anyif(tostring(D.value), D.key =~ 'Justification'),\n              DetailIp         = take_anyif(tostring(D.value), D.key =~ 'ipaddr'),\n              StartTime        = take_anyif(todatetime(D.value), D.key =~ 'StartTime'),\n              ExpirationTime   = take_anyif(todatetime(D.value), D.key =~ 'ExpirationTime'),\n              MfaAuthenticated = take_anyif(tostring(D.value), D.key =~ 'IsAuthenticatedWithMfa'),\n              ApprovalRequired = take_anyif(tostring(D.value), D.key =~ 'IsActivationRequireApproval'),\n              UserAgent        = take_anyif(tostring(D.value), D.key =~ 'UserAgent'),\n              RequestId        = take_anyif(tostring(D.value), D.key =~ 'RoleAssignmentRequestId'))\n| extend User            = tolower(coalesce(tostring(InitiatedBy.user.userPrincipalName), TargetUser))\n| extend UserDisplayName = coalesce(tostring(InitiatedBy.user.displayName), User)\n| extend IPAddress       = coalesce(DetailIp, tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress))\n| extend Scope = case(Category =~ 'RoleManagement',     'Entra role',\n                      Category =~ 'GroupManagement',    'Group',\n                      Category =~ 'ResourceManagement', 'Azure resource',\n                      Category)\n| extend Severity = case(set_has_element(CriticalRoles, tolower(Role)) or set_has_element(CriticalRoles, tolower(TargetGroup)), 'Critical',\n                         set_has_element(HighRoles,     tolower(Role)) or set_has_element(HighRoles,     tolower(TargetGroup)), 'High',\n                         'Standard')\n| extend SeverityRank = case(Severity == 'Critical', 0, Severity == 'High', 1, 2)\n| extend Role = iff(Scope == 'Group' and isnotempty(TargetGroup), strcat(TargetGroup, ' / ', Role), Role)\n| extend DurationHours = round((ExpirationTime - StartTime) / 1h, 1)\n| extend MfaAuthenticated = iff(MfaAuthenticated =~ 'True', 'Yes', 'No')\n| extend ApprovalRequired = iff(ApprovalRequired =~ 'True', 'Yes', 'No')\n| join kind=leftouter IpGeo on IPAddress\n| project-away IPAddress1\n| extend Country = iff(isempty(Country), 'Unknown', Country));\n// Home country: explicit parameter, otherwise the most common country in the range.\nlet HomeCountry = iff(isnotempty(HomeCountryParam), HomeCountryParam,\n    toscalar(Raw | where Country != 'Unknown' | summarize c = count() by Country | top 1 by c | project Country));\nlet Activations = Raw\n| extend HomeCountry = HomeCountry\n| extend OutsideHome = Country != 'Unknown' and Country != HomeCountry\n| extend OffHours = hourofday(TimeGenerated) < 6 or hourofday(TimeGenerated) >= 18 or dayofweek(TimeGenerated) in (0d, 6d)\n| where '*' in ({Severity}) or Severity in ({Severity})\n| where '*' in ({Scope})    or Scope    in ({Scope})\n| where '*' in ({Users})    or User     in ({Users});\nlet s = Activations | where Severity == 'Standard';\ns\n| summarize Count = count()\n| extend Title = 'Standard (green)',\n         Trend = toscalar(s\n                  | make-series T = count() default = 0 on TimeGenerated\n                    from datetime({TimeRange:start}) to datetime({TimeRange:end}) step {TimeRange:grain}\n                  | project T)\n| project Title, Count, Trend\n",
+        "size": 4,
+        "title": "",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "tiles",
+        "tileSettings": {
+          "titleContent": {
+            "columnMatch": "Title",
+            "formatter": 1
+          },
+          "leftContent": {
+            "columnMatch": "Count",
+            "formatter": 12,
+            "formatOptions": {
+              "palette": "green"
+            },
+            "numberFormat": {
+              "unit": 17,
+              "options": {
+                "style": "decimal",
+                "maximumFractionDigits": 0
+              }
+            }
+          },
+          "secondaryContent": {
+            "columnMatch": "Trend",
+            "formatter": 9,
+            "formatOptions": {
+              "min": 0,
+              "palette": "green"
+            }
+          },
+          "showBorder": true,
+          "size": "auto"
+        }
+      },
+      "name": "tile-standard",
+      "customWidth": "25"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "// ---- PIM Activation Monitor: shared base (generated, do not edit per step) ----\nlet CriticalRoles = split(tolower(replace_regex(trim(@'\\s+', '{CriticalRoles}'), @'\\s*,\\s*', ',')), ',');\nlet HighRoles     = split(tolower(replace_regex(trim(@'\\s+', '{HighRoles}'),     @'\\s*,\\s*', ',')), ',');\nlet HomeCountryParam = toupper(trim(@'\\s+', '{HomeCountry}'));\n// IP -> geo lookup from sign-in logs (AuditLogs carries no location). Looks back 7 days\n// before the selected range so the IP that performed the activation is usually known.\nlet IpGeo = SigninLogs\n| where TimeGenerated between (datetime({TimeRange:start}) - 7d .. datetime({TimeRange:end}))\n| where isnotempty(IPAddress) and isnotempty(tostring(LocationDetails.countryOrRegion))\n| summarize arg_max(TimeGenerated, LocationDetails) by IPAddress\n| project IPAddress,\n          Country   = toupper(tostring(LocationDetails.countryOrRegion)),\n          City      = tostring(LocationDetails.city),\n          Latitude  = toreal(LocationDetails.geoCoordinates.latitude),\n          Longitude = toreal(LocationDetails.geoCoordinates.longitude);\nlet Raw = materialize(AuditLogs\n| where TimeGenerated {TimeRange}\n| where LoggedByService =~ 'PIM'\n| where OperationName =~ 'Add member to role completed (PIM activation)'\n| where Result =~ 'success'\n| mv-apply R = TargetResources on (\n    summarize Role        = take_anyif(tostring(R.displayName), R.type =~ 'Role'),\n              RoleId      = take_anyif(tostring(R.id), R.type =~ 'Role'),\n              TargetGroup = take_anyif(tostring(R.displayName), R.type =~ 'Group'),\n              TargetUser  = take_anyif(tostring(R.userPrincipalName), R.type =~ 'User'))\n| mv-apply D = AdditionalDetails on (\n    summarize Justification    = take_anyif(tostring(D.value), D.key =~ 'Justification'),\n              DetailIp         = take_anyif(tostring(D.value), D.key =~ 'ipaddr'),\n              StartTime        = take_anyif(todatetime(D.value), D.key =~ 'StartTime'),\n              ExpirationTime   = take_anyif(todatetime(D.value), D.key =~ 'ExpirationTime'),\n              MfaAuthenticated = take_anyif(tostring(D.value), D.key =~ 'IsAuthenticatedWithMfa'),\n              ApprovalRequired = take_anyif(tostring(D.value), D.key =~ 'IsActivationRequireApproval'),\n              UserAgent        = take_anyif(tostring(D.value), D.key =~ 'UserAgent'),\n              RequestId        = take_anyif(tostring(D.value), D.key =~ 'RoleAssignmentRequestId'))\n| extend User            = tolower(coalesce(tostring(InitiatedBy.user.userPrincipalName), TargetUser))\n| extend UserDisplayName = coalesce(tostring(InitiatedBy.user.displayName), User)\n| extend IPAddress       = coalesce(DetailIp, tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress))\n| extend Scope = case(Category =~ 'RoleManagement',     'Entra role',\n                      Category =~ 'GroupManagement',    'Group',\n                      Category =~ 'ResourceManagement', 'Azure resource',\n                      Category)\n| extend Severity = case(set_has_element(CriticalRoles, tolower(Role)) or set_has_element(CriticalRoles, tolower(TargetGroup)), 'Critical',\n                         set_has_element(HighRoles,     tolower(Role)) or set_has_element(HighRoles,     tolower(TargetGroup)), 'High',\n                         'Standard')\n| extend SeverityRank = case(Severity == 'Critical', 0, Severity == 'High', 1, 2)\n| extend Role = iff(Scope == 'Group' and isnotempty(TargetGroup), strcat(TargetGroup, ' / ', Role), Role)\n| extend DurationHours = round((ExpirationTime - StartTime) / 1h, 1)\n| extend MfaAuthenticated = iff(MfaAuthenticated =~ 'True', 'Yes', 'No')\n| extend ApprovalRequired = iff(ApprovalRequired =~ 'True', 'Yes', 'No')\n| join kind=leftouter IpGeo on IPAddress\n| project-away IPAddress1\n| extend Country = iff(isempty(Country), 'Unknown', Country));\n// Home country: explicit parameter, otherwise the most common country in the range.\nlet HomeCountry = iff(isnotempty(HomeCountryParam), HomeCountryParam,\n    toscalar(Raw | where Country != 'Unknown' | summarize c = count() by Country | top 1 by c | project Country));\nlet Activations = Raw\n| extend HomeCountry = HomeCountry\n| extend OutsideHome = Country != 'Unknown' and Country != HomeCountry\n| extend OffHours = hourofday(TimeGenerated) < 6 or hourofday(TimeGenerated) >= 18 or dayofweek(TimeGenerated) in (0d, 6d)\n| where '*' in ({Severity}) or Severity in ({Severity})\n| where '*' in ({Scope})    or Scope    in ({Scope})\n| where '*' in ({Users})    or User     in ({Users});\nlet s = Activations ;\ns\n| summarize Count = dcount(User)\n| extend Title = 'Distinct users',\n         Trend = toscalar(s\n                  | make-series T = dcount(User) default = 0 on TimeGenerated\n                    from datetime({TimeRange:start}) to datetime({TimeRange:end}) step {TimeRange:grain}\n                  | project T)\n| project Title, Count, Trend\n",
+        "size": 4,
+        "title": "",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "tiles",
+        "tileSettings": {
+          "titleContent": {
+            "columnMatch": "Title",
+            "formatter": 1
+          },
+          "leftContent": {
+            "columnMatch": "Count",
+            "formatter": 12,
+            "formatOptions": {
+              "palette": "turquoise"
+            },
+            "numberFormat": {
+              "unit": 17,
+              "options": {
+                "style": "decimal",
+                "maximumFractionDigits": 0
+              }
+            }
+          },
+          "secondaryContent": {
+            "columnMatch": "Trend",
+            "formatter": 9,
+            "formatOptions": {
+              "min": 0,
+              "palette": "turquoise"
+            }
+          },
+          "showBorder": true,
+          "size": "auto"
+        }
+      },
+      "name": "tile-users",
+      "customWidth": "25"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "// ---- PIM Activation Monitor: shared base (generated, do not edit per step) ----\nlet CriticalRoles = split(tolower(replace_regex(trim(@'\\s+', '{CriticalRoles}'), @'\\s*,\\s*', ',')), ',');\nlet HighRoles     = split(tolower(replace_regex(trim(@'\\s+', '{HighRoles}'),     @'\\s*,\\s*', ',')), ',');\nlet HomeCountryParam = toupper(trim(@'\\s+', '{HomeCountry}'));\n// IP -> geo lookup from sign-in logs (AuditLogs carries no location). Looks back 7 days\n// before the selected range so the IP that performed the activation is usually known.\nlet IpGeo = SigninLogs\n| where TimeGenerated between (datetime({TimeRange:start}) - 7d .. datetime({TimeRange:end}))\n| where isnotempty(IPAddress) and isnotempty(tostring(LocationDetails.countryOrRegion))\n| summarize arg_max(TimeGenerated, LocationDetails) by IPAddress\n| project IPAddress,\n          Country   = toupper(tostring(LocationDetails.countryOrRegion)),\n          City      = tostring(LocationDetails.city),\n          Latitude  = toreal(LocationDetails.geoCoordinates.latitude),\n          Longitude = toreal(LocationDetails.geoCoordinates.longitude);\nlet Raw = materialize(AuditLogs\n| where TimeGenerated {TimeRange}\n| where LoggedByService =~ 'PIM'\n| where OperationName =~ 'Add member to role completed (PIM activation)'\n| where Result =~ 'success'\n| mv-apply R = TargetResources on (\n    summarize Role        = take_anyif(tostring(R.displayName), R.type =~ 'Role'),\n              RoleId      = take_anyif(tostring(R.id), R.type =~ 'Role'),\n              TargetGroup = take_anyif(tostring(R.displayName), R.type =~ 'Group'),\n              TargetUser  = take_anyif(tostring(R.userPrincipalName), R.type =~ 'User'))\n| mv-apply D = AdditionalDetails on (\n    summarize Justification    = take_anyif(tostring(D.value), D.key =~ 'Justification'),\n              DetailIp         = take_anyif(tostring(D.value), D.key =~ 'ipaddr'),\n              StartTime        = take_anyif(todatetime(D.value), D.key =~ 'StartTime'),\n              ExpirationTime   = take_anyif(todatetime(D.value), D.key =~ 'ExpirationTime'),\n              MfaAuthenticated = take_anyif(tostring(D.value), D.key =~ 'IsAuthenticatedWithMfa'),\n              ApprovalRequired = take_anyif(tostring(D.value), D.key =~ 'IsActivationRequireApproval'),\n              UserAgent        = take_anyif(tostring(D.value), D.key =~ 'UserAgent'),\n              RequestId        = take_anyif(tostring(D.value), D.key =~ 'RoleAssignmentRequestId'))\n| extend User            = tolower(coalesce(tostring(InitiatedBy.user.userPrincipalName), TargetUser))\n| extend UserDisplayName = coalesce(tostring(InitiatedBy.user.displayName), User)\n| extend IPAddress       = coalesce(DetailIp, tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress))\n| extend Scope = case(Category =~ 'RoleManagement',     'Entra role',\n                      Category =~ 'GroupManagement',    'Group',\n                      Category =~ 'ResourceManagement', 'Azure resource',\n                      Category)\n| extend Severity = case(set_has_element(CriticalRoles, tolower(Role)) or set_has_element(CriticalRoles, tolower(TargetGroup)), 'Critical',\n                         set_has_element(HighRoles,     tolower(Role)) or set_has_element(HighRoles,     tolower(TargetGroup)), 'High',\n                         'Standard')\n| extend SeverityRank = case(Severity == 'Critical', 0, Severity == 'High', 1, 2)\n| extend Role = iff(Scope == 'Group' and isnotempty(TargetGroup), strcat(TargetGroup, ' / ', Role), Role)\n| extend DurationHours = round((ExpirationTime - StartTime) / 1h, 1)\n| extend MfaAuthenticated = iff(MfaAuthenticated =~ 'True', 'Yes', 'No')\n| extend ApprovalRequired = iff(ApprovalRequired =~ 'True', 'Yes', 'No')\n| join kind=leftouter IpGeo on IPAddress\n| project-away IPAddress1\n| extend Country = iff(isempty(Country), 'Unknown', Country));\n// Home country: explicit parameter, otherwise the most common country in the range.\nlet HomeCountry = iff(isnotempty(HomeCountryParam), HomeCountryParam,\n    toscalar(Raw | where Country != 'Unknown' | summarize c = count() by Country | top 1 by c | project Country));\nlet Activations = Raw\n| extend HomeCountry = HomeCountry\n| extend OutsideHome = Country != 'Unknown' and Country != HomeCountry\n| extend OffHours = hourofday(TimeGenerated) < 6 or hourofday(TimeGenerated) >= 18 or dayofweek(TimeGenerated) in (0d, 6d)\n| where '*' in ({Severity}) or Severity in ({Severity})\n| where '*' in ({Scope})    or Scope    in ({Scope})\n| where '*' in ({Users})    or User     in ({Users});\nlet s = Activations | where Country != 'Unknown';\ns\n| summarize Count = dcount(Country)\n| extend Title = 'Countries seen',\n         Trend = toscalar(s\n                  | make-series T = dcount(Country) default = 0 on TimeGenerated\n                    from datetime({TimeRange:start}) to datetime({TimeRange:end}) step {TimeRange:grain}\n                  | project T)\n| project Title, Count, Trend\n",
+        "size": 4,
+        "title": "",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "tiles",
+        "tileSettings": {
+          "titleContent": {
+            "columnMatch": "Title",
+            "formatter": 1
+          },
+          "leftContent": {
+            "columnMatch": "Count",
+            "formatter": 12,
+            "formatOptions": {
+              "palette": "turquoise"
+            },
+            "numberFormat": {
+              "unit": 17,
+              "options": {
+                "style": "decimal",
+                "maximumFractionDigits": 0
+              }
+            }
+          },
+          "secondaryContent": {
+            "columnMatch": "Trend",
+            "formatter": 9,
+            "formatOptions": {
+              "min": 0,
+              "palette": "turquoise"
+            }
+          },
+          "showBorder": true,
+          "size": "auto"
+        }
+      },
+      "name": "tile-countries",
+      "customWidth": "25"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "// ---- PIM Activation Monitor: shared base (generated, do not edit per step) ----\nlet CriticalRoles = split(tolower(replace_regex(trim(@'\\s+', '{CriticalRoles}'), @'\\s*,\\s*', ',')), ',');\nlet HighRoles     = split(tolower(replace_regex(trim(@'\\s+', '{HighRoles}'),     @'\\s*,\\s*', ',')), ',');\nlet HomeCountryParam = toupper(trim(@'\\s+', '{HomeCountry}'));\n// IP -> geo lookup from sign-in logs (AuditLogs carries no location). Looks back 7 days\n// before the selected range so the IP that performed the activation is usually known.\nlet IpGeo = SigninLogs\n| where TimeGenerated between (datetime({TimeRange:start}) - 7d .. datetime({TimeRange:end}))\n| where isnotempty(IPAddress) and isnotempty(tostring(LocationDetails.countryOrRegion))\n| summarize arg_max(TimeGenerated, LocationDetails) by IPAddress\n| project IPAddress,\n          Country   = toupper(tostring(LocationDetails.countryOrRegion)),\n          City      = tostring(LocationDetails.city),\n          Latitude  = toreal(LocationDetails.geoCoordinates.latitude),\n          Longitude = toreal(LocationDetails.geoCoordinates.longitude);\nlet Raw = materialize(AuditLogs\n| where TimeGenerated {TimeRange}\n| where LoggedByService =~ 'PIM'\n| where OperationName =~ 'Add member to role completed (PIM activation)'\n| where Result =~ 'success'\n| mv-apply R = TargetResources on (\n    summarize Role        = take_anyif(tostring(R.displayName), R.type =~ 'Role'),\n              RoleId      = take_anyif(tostring(R.id), R.type =~ 'Role'),\n              TargetGroup = take_anyif(tostring(R.displayName), R.type =~ 'Group'),\n              TargetUser  = take_anyif(tostring(R.userPrincipalName), R.type =~ 'User'))\n| mv-apply D = AdditionalDetails on (\n    summarize Justification    = take_anyif(tostring(D.value), D.key =~ 'Justification'),\n              DetailIp         = take_anyif(tostring(D.value), D.key =~ 'ipaddr'),\n              StartTime        = take_anyif(todatetime(D.value), D.key =~ 'StartTime'),\n              ExpirationTime   = take_anyif(todatetime(D.value), D.key =~ 'ExpirationTime'),\n              MfaAuthenticated = take_anyif(tostring(D.value), D.key =~ 'IsAuthenticatedWithMfa'),\n              ApprovalRequired = take_anyif(tostring(D.value), D.key =~ 'IsActivationRequireApproval'),\n              UserAgent        = take_anyif(tostring(D.value), D.key =~ 'UserAgent'),\n              RequestId        = take_anyif(tostring(D.value), D.key =~ 'RoleAssignmentRequestId'))\n| extend User            = tolower(coalesce(tostring(InitiatedBy.user.userPrincipalName), TargetUser))\n| extend UserDisplayName = coalesce(tostring(InitiatedBy.user.displayName), User)\n| extend IPAddress       = coalesce(DetailIp, tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress))\n| extend Scope = case(Category =~ 'RoleManagement',     'Entra role',\n                      Category =~ 'GroupManagement',    'Group',\n                      Category =~ 'ResourceManagement', 'Azure resource',\n                      Category)\n| extend Severity = case(set_has_element(CriticalRoles, tolower(Role)) or set_has_element(CriticalRoles, tolower(TargetGroup)), 'Critical',\n                         set_has_element(HighRoles,     tolower(Role)) or set_has_element(HighRoles,     tolower(TargetGroup)), 'High',\n                         'Standard')\n| extend SeverityRank = case(Severity == 'Critical', 0, Severity == 'High', 1, 2)\n| extend Role = iff(Scope == 'Group' and isnotempty(TargetGroup), strcat(TargetGroup, ' / ', Role), Role)\n| extend DurationHours = round((ExpirationTime - StartTime) / 1h, 1)\n| extend MfaAuthenticated = iff(MfaAuthenticated =~ 'True', 'Yes', 'No')\n| extend ApprovalRequired = iff(ApprovalRequired =~ 'True', 'Yes', 'No')\n| join kind=leftouter IpGeo on IPAddress\n| project-away IPAddress1\n| extend Country = iff(isempty(Country), 'Unknown', Country));\n// Home country: explicit parameter, otherwise the most common country in the range.\nlet HomeCountry = iff(isnotempty(HomeCountryParam), HomeCountryParam,\n    toscalar(Raw | where Country != 'Unknown' | summarize c = count() by Country | top 1 by c | project Country));\nlet Activations = Raw\n| extend HomeCountry = HomeCountry\n| extend OutsideHome = Country != 'Unknown' and Country != HomeCountry\n| extend OffHours = hourofday(TimeGenerated) < 6 or hourofday(TimeGenerated) >= 18 or dayofweek(TimeGenerated) in (0d, 6d)\n| where '*' in ({Severity}) or Severity in ({Severity})\n| where '*' in ({Scope})    or Scope    in ({Scope})\n| where '*' in ({Users})    or User     in ({Users});\nlet s = Activations | where OutsideHome;\ns\n| summarize Count = count()\n| extend Title = 'Outside home country',\n         Trend = toscalar(s\n                  | make-series T = count() default = 0 on TimeGenerated\n                    from datetime({TimeRange:start}) to datetime({TimeRange:end}) step {TimeRange:grain}\n                  | project T)\n| project Title, Count, Trend\n",
+        "size": 4,
+        "title": "",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "tiles",
+        "tileSettings": {
+          "titleContent": {
+            "columnMatch": "Title",
+            "formatter": 1
+          },
+          "leftContent": {
+            "columnMatch": "Count",
+            "formatter": 12,
+            "formatOptions": {
+              "palette": "orange"
+            },
+            "numberFormat": {
+              "unit": 17,
+              "options": {
+                "style": "decimal",
+                "maximumFractionDigits": 0
+              }
+            }
+          },
+          "secondaryContent": {
+            "columnMatch": "Trend",
+            "formatter": 9,
+            "formatOptions": {
+              "min": 0,
+              "palette": "orange"
+            }
+          },
+          "showBorder": true,
+          "size": "auto"
+        }
+      },
+      "name": "tile-outside",
+      "customWidth": "25"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "// ---- PIM Activation Monitor: shared base (generated, do not edit per step) ----\nlet CriticalRoles = split(tolower(replace_regex(trim(@'\\s+', '{CriticalRoles}'), @'\\s*,\\s*', ',')), ',');\nlet HighRoles     = split(tolower(replace_regex(trim(@'\\s+', '{HighRoles}'),     @'\\s*,\\s*', ',')), ',');\nlet HomeCountryParam = toupper(trim(@'\\s+', '{HomeCountry}'));\n// IP -> geo lookup from sign-in logs (AuditLogs carries no location). Looks back 7 days\n// before the selected range so the IP that performed the activation is usually known.\nlet IpGeo = SigninLogs\n| where TimeGenerated between (datetime({TimeRange:start}) - 7d .. datetime({TimeRange:end}))\n| where isnotempty(IPAddress) and isnotempty(tostring(LocationDetails.countryOrRegion))\n| summarize arg_max(TimeGenerated, LocationDetails) by IPAddress\n| project IPAddress,\n          Country   = toupper(tostring(LocationDetails.countryOrRegion)),\n          City      = tostring(LocationDetails.city),\n          Latitude  = toreal(LocationDetails.geoCoordinates.latitude),\n          Longitude = toreal(LocationDetails.geoCoordinates.longitude);\nlet Raw = materialize(AuditLogs\n| where TimeGenerated {TimeRange}\n| where LoggedByService =~ 'PIM'\n| where OperationName =~ 'Add member to role completed (PIM activation)'\n| where Result =~ 'success'\n| mv-apply R = TargetResources on (\n    summarize Role        = take_anyif(tostring(R.displayName), R.type =~ 'Role'),\n              RoleId      = take_anyif(tostring(R.id), R.type =~ 'Role'),\n              TargetGroup = take_anyif(tostring(R.displayName), R.type =~ 'Group'),\n              TargetUser  = take_anyif(tostring(R.userPrincipalName), R.type =~ 'User'))\n| mv-apply D = AdditionalDetails on (\n    summarize Justification    = take_anyif(tostring(D.value), D.key =~ 'Justification'),\n              DetailIp         = take_anyif(tostring(D.value), D.key =~ 'ipaddr'),\n              StartTime        = take_anyif(todatetime(D.value), D.key =~ 'StartTime'),\n              ExpirationTime   = take_anyif(todatetime(D.value), D.key =~ 'ExpirationTime'),\n              MfaAuthenticated = take_anyif(tostring(D.value), D.key =~ 'IsAuthenticatedWithMfa'),\n              ApprovalRequired = take_anyif(tostring(D.value), D.key =~ 'IsActivationRequireApproval'),\n              UserAgent        = take_anyif(tostring(D.value), D.key =~ 'UserAgent'),\n              RequestId        = take_anyif(tostring(D.value), D.key =~ 'RoleAssignmentRequestId'))\n| extend User            = tolower(coalesce(tostring(InitiatedBy.user.userPrincipalName), TargetUser))\n| extend UserDisplayName = coalesce(tostring(InitiatedBy.user.displayName), User)\n| extend IPAddress       = coalesce(DetailIp, tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress))\n| extend Scope = case(Category =~ 'RoleManagement',     'Entra role',\n                      Category =~ 'GroupManagement',    'Group',\n                      Category =~ 'ResourceManagement', 'Azure resource',\n                      Category)\n| extend Severity = case(set_has_element(CriticalRoles, tolower(Role)) or set_has_element(CriticalRoles, tolower(TargetGroup)), 'Critical',\n                         set_has_element(HighRoles,     tolower(Role)) or set_has_element(HighRoles,     tolower(TargetGroup)), 'High',\n                         'Standard')\n| extend SeverityRank = case(Severity == 'Critical', 0, Severity == 'High', 1, 2)\n| extend Role = iff(Scope == 'Group' and isnotempty(TargetGroup), strcat(TargetGroup, ' / ', Role), Role)\n| extend DurationHours = round((ExpirationTime - StartTime) / 1h, 1)\n| extend MfaAuthenticated = iff(MfaAuthenticated =~ 'True', 'Yes', 'No')\n| extend ApprovalRequired = iff(ApprovalRequired =~ 'True', 'Yes', 'No')\n| join kind=leftouter IpGeo on IPAddress\n| project-away IPAddress1\n| extend Country = iff(isempty(Country), 'Unknown', Country));\n// Home country: explicit parameter, otherwise the most common country in the range.\nlet HomeCountry = iff(isnotempty(HomeCountryParam), HomeCountryParam,\n    toscalar(Raw | where Country != 'Unknown' | summarize c = count() by Country | top 1 by c | project Country));\nlet Activations = Raw\n| extend HomeCountry = HomeCountry\n| extend OutsideHome = Country != 'Unknown' and Country != HomeCountry\n| extend OffHours = hourofday(TimeGenerated) < 6 or hourofday(TimeGenerated) >= 18 or dayofweek(TimeGenerated) in (0d, 6d)\n| where '*' in ({Severity}) or Severity in ({Severity})\n| where '*' in ({Scope})    or Scope    in ({Scope})\n| where '*' in ({Users})    or User     in ({Users});\nlet s = Activations | where MfaAuthenticated == 'No';\ns\n| summarize Count = count()\n| extend Title = 'Activations without MFA',\n         Trend = toscalar(s\n                  | make-series T = count() default = 0 on TimeGenerated\n                    from datetime({TimeRange:start}) to datetime({TimeRange:end}) step {TimeRange:grain}\n                  | project T)\n| project Title, Count, Trend\n",
+        "size": 4,
+        "title": "",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "tiles",
+        "tileSettings": {
+          "titleContent": {
+            "columnMatch": "Title",
+            "formatter": 1
+          },
+          "leftContent": {
+            "columnMatch": "Count",
+            "formatter": 12,
+            "formatOptions": {
+              "palette": "redBright"
+            },
+            "numberFormat": {
+              "unit": 17,
+              "options": {
+                "style": "decimal",
+                "maximumFractionDigits": 0
+              }
+            }
+          },
+          "secondaryContent": {
+            "columnMatch": "Trend",
+            "formatter": 9,
+            "formatOptions": {
+              "min": 0,
+              "palette": "redBright"
+            }
+          },
+          "showBorder": true,
+          "size": "auto"
+        }
+      },
+      "name": "tile-nomfa",
+      "customWidth": "25"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "// ---- PIM Activation Monitor: shared base (generated, do not edit per step) ----\nlet CriticalRoles = split(tolower(replace_regex(trim(@'\\s+', '{CriticalRoles}'), @'\\s*,\\s*', ',')), ',');\nlet HighRoles     = split(tolower(replace_regex(trim(@'\\s+', '{HighRoles}'),     @'\\s*,\\s*', ',')), ',');\nlet HomeCountryParam = toupper(trim(@'\\s+', '{HomeCountry}'));\n// IP -> geo lookup from sign-in logs (AuditLogs carries no location). Looks back 7 days\n// before the selected range so the IP that performed the activation is usually known.\nlet IpGeo = SigninLogs\n| where TimeGenerated between (datetime({TimeRange:start}) - 7d .. datetime({TimeRange:end}))\n| where isnotempty(IPAddress) and isnotempty(tostring(LocationDetails.countryOrRegion))\n| summarize arg_max(TimeGenerated, LocationDetails) by IPAddress\n| project IPAddress,\n          Country   = toupper(tostring(LocationDetails.countryOrRegion)),\n          City      = tostring(LocationDetails.city),\n          Latitude  = toreal(LocationDetails.geoCoordinates.latitude),\n          Longitude = toreal(LocationDetails.geoCoordinates.longitude);\nlet Raw = materialize(AuditLogs\n| where TimeGenerated {TimeRange}\n| where LoggedByService =~ 'PIM'\n| where OperationName =~ 'Add member to role completed (PIM activation)'\n| where Result =~ 'success'\n| mv-apply R = TargetResources on (\n    summarize Role        = take_anyif(tostring(R.displayName), R.type =~ 'Role'),\n              RoleId      = take_anyif(tostring(R.id), R.type =~ 'Role'),\n              TargetGroup = take_anyif(tostring(R.displayName), R.type =~ 'Group'),\n              TargetUser  = take_anyif(tostring(R.userPrincipalName), R.type =~ 'User'))\n| mv-apply D = AdditionalDetails on (\n    summarize Justification    = take_anyif(tostring(D.value), D.key =~ 'Justification'),\n              DetailIp         = take_anyif(tostring(D.value), D.key =~ 'ipaddr'),\n              StartTime        = take_anyif(todatetime(D.value), D.key =~ 'StartTime'),\n              ExpirationTime   = take_anyif(todatetime(D.value), D.key =~ 'ExpirationTime'),\n              MfaAuthenticated = take_anyif(tostring(D.value), D.key =~ 'IsAuthenticatedWithMfa'),\n              ApprovalRequired = take_anyif(tostring(D.value), D.key =~ 'IsActivationRequireApproval'),\n              UserAgent        = take_anyif(tostring(D.value), D.key =~ 'UserAgent'),\n              RequestId        = take_anyif(tostring(D.value), D.key =~ 'RoleAssignmentRequestId'))\n| extend User            = tolower(coalesce(tostring(InitiatedBy.user.userPrincipalName), TargetUser))\n| extend UserDisplayName = coalesce(tostring(InitiatedBy.user.displayName), User)\n| extend IPAddress       = coalesce(DetailIp, tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress))\n| extend Scope = case(Category =~ 'RoleManagement',     'Entra role',\n                      Category =~ 'GroupManagement',    'Group',\n                      Category =~ 'ResourceManagement', 'Azure resource',\n                      Category)\n| extend Severity = case(set_has_element(CriticalRoles, tolower(Role)) or set_has_element(CriticalRoles, tolower(TargetGroup)), 'Critical',\n                         set_has_element(HighRoles,     tolower(Role)) or set_has_element(HighRoles,     tolower(TargetGroup)), 'High',\n                         'Standard')\n| extend SeverityRank = case(Severity == 'Critical', 0, Severity == 'High', 1, 2)\n| extend Role = iff(Scope == 'Group' and isnotempty(TargetGroup), strcat(TargetGroup, ' / ', Role), Role)\n| extend DurationHours = round((ExpirationTime - StartTime) / 1h, 1)\n| extend MfaAuthenticated = iff(MfaAuthenticated =~ 'True', 'Yes', 'No')\n| extend ApprovalRequired = iff(ApprovalRequired =~ 'True', 'Yes', 'No')\n| join kind=leftouter IpGeo on IPAddress\n| project-away IPAddress1\n| extend Country = iff(isempty(Country), 'Unknown', Country));\n// Home country: explicit parameter, otherwise the most common country in the range.\nlet HomeCountry = iff(isnotempty(HomeCountryParam), HomeCountryParam,\n    toscalar(Raw | where Country != 'Unknown' | summarize c = count() by Country | top 1 by c | project Country));\nlet Activations = Raw\n| extend HomeCountry = HomeCountry\n| extend OutsideHome = Country != 'Unknown' and Country != HomeCountry\n| extend OffHours = hourofday(TimeGenerated) < 6 or hourofday(TimeGenerated) >= 18 or dayofweek(TimeGenerated) in (0d, 6d)\n| where '*' in ({Severity}) or Severity in ({Severity})\n| where '*' in ({Scope})    or Scope    in ({Scope})\n| where '*' in ({Users})    or User     in ({Users});\nActivations\n| summarize Activations = count() by bin(TimeGenerated, {TimeRange:grain}), Severity\n| order by TimeGenerated asc\n",
+        "size": 0,
+        "title": "Activations over time, by severity",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "barchart",
+        "chartSettings": {
+          "xAxis": "TimeGenerated",
+          "yAxis": [
+            "Activations"
+          ],
+          "group": "Severity",
+          "createOtherGroup": 0,
+          "showLegend": true,
+          "seriesLabelSettings": [
+            {
+              "seriesName": "Critical",
+              "color": "redBright"
+            },
+            {
+              "seriesName": "High",
+              "color": "yellow"
+            },
+            {
+              "seriesName": "Standard",
+              "color": "green"
+            }
+          ]
+        }
+      },
+      "name": "chart-timeline"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "// ---- PIM Activation Monitor: shared base (generated, do not edit per step) ----\nlet CriticalRoles = split(tolower(replace_regex(trim(@'\\s+', '{CriticalRoles}'), @'\\s*,\\s*', ',')), ',');\nlet HighRoles     = split(tolower(replace_regex(trim(@'\\s+', '{HighRoles}'),     @'\\s*,\\s*', ',')), ',');\nlet HomeCountryParam = toupper(trim(@'\\s+', '{HomeCountry}'));\n// IP -> geo lookup from sign-in logs (AuditLogs carries no location). Looks back 7 days\n// before the selected range so the IP that performed the activation is usually known.\nlet IpGeo = SigninLogs\n| where TimeGenerated between (datetime({TimeRange:start}) - 7d .. datetime({TimeRange:end}))\n| where isnotempty(IPAddress) and isnotempty(tostring(LocationDetails.countryOrRegion))\n| summarize arg_max(TimeGenerated, LocationDetails) by IPAddress\n| project IPAddress,\n          Country   = toupper(tostring(LocationDetails.countryOrRegion)),\n          City      = tostring(LocationDetails.city),\n          Latitude  = toreal(LocationDetails.geoCoordinates.latitude),\n          Longitude = toreal(LocationDetails.geoCoordinates.longitude);\nlet Raw = materialize(AuditLogs\n| where TimeGenerated {TimeRange}\n| where LoggedByService =~ 'PIM'\n| where OperationName =~ 'Add member to role completed (PIM activation)'\n| where Result =~ 'success'\n| mv-apply R = TargetResources on (\n    summarize Role        = take_anyif(tostring(R.displayName), R.type =~ 'Role'),\n              RoleId      = take_anyif(tostring(R.id), R.type =~ 'Role'),\n              TargetGroup = take_anyif(tostring(R.displayName), R.type =~ 'Group'),\n              TargetUser  = take_anyif(tostring(R.userPrincipalName), R.type =~ 'User'))\n| mv-apply D = AdditionalDetails on (\n    summarize Justification    = take_anyif(tostring(D.value), D.key =~ 'Justification'),\n              DetailIp         = take_anyif(tostring(D.value), D.key =~ 'ipaddr'),\n              StartTime        = take_anyif(todatetime(D.value), D.key =~ 'StartTime'),\n              ExpirationTime   = take_anyif(todatetime(D.value), D.key =~ 'ExpirationTime'),\n              MfaAuthenticated = take_anyif(tostring(D.value), D.key =~ 'IsAuthenticatedWithMfa'),\n              ApprovalRequired = take_anyif(tostring(D.value), D.key =~ 'IsActivationRequireApproval'),\n              UserAgent        = take_anyif(tostring(D.value), D.key =~ 'UserAgent'),\n              RequestId        = take_anyif(tostring(D.value), D.key =~ 'RoleAssignmentRequestId'))\n| extend User            = tolower(coalesce(tostring(InitiatedBy.user.userPrincipalName), TargetUser))\n| extend UserDisplayName = coalesce(tostring(InitiatedBy.user.displayName), User)\n| extend IPAddress       = coalesce(DetailIp, tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress))\n| extend Scope = case(Category =~ 'RoleManagement',     'Entra role',\n                      Category =~ 'GroupManagement',    'Group',\n                      Category =~ 'ResourceManagement', 'Azure resource',\n                      Category)\n| extend Severity = case(set_has_element(CriticalRoles, tolower(Role)) or set_has_element(CriticalRoles, tolower(TargetGroup)), 'Critical',\n                         set_has_element(HighRoles,     tolower(Role)) or set_has_element(HighRoles,     tolower(TargetGroup)), 'High',\n                         'Standard')\n| extend SeverityRank = case(Severity == 'Critical', 0, Severity == 'High', 1, 2)\n| extend Role = iff(Scope == 'Group' and isnotempty(TargetGroup), strcat(TargetGroup, ' / ', Role), Role)\n| extend DurationHours = round((ExpirationTime - StartTime) / 1h, 1)\n| extend MfaAuthenticated = iff(MfaAuthenticated =~ 'True', 'Yes', 'No')\n| extend ApprovalRequired = iff(ApprovalRequired =~ 'True', 'Yes', 'No')\n| join kind=leftouter IpGeo on IPAddress\n| project-away IPAddress1\n| extend Country = iff(isempty(Country), 'Unknown', Country));\n// Home country: explicit parameter, otherwise the most common country in the range.\nlet HomeCountry = iff(isnotempty(HomeCountryParam), HomeCountryParam,\n    toscalar(Raw | where Country != 'Unknown' | summarize c = count() by Country | top 1 by c | project Country));\nlet Activations = Raw\n| extend HomeCountry = HomeCountry\n| extend OutsideHome = Country != 'Unknown' and Country != HomeCountry\n| extend OffHours = hourofday(TimeGenerated) < 6 or hourofday(TimeGenerated) >= 18 or dayofweek(TimeGenerated) in (0d, 6d)\n| where '*' in ({Severity}) or Severity in ({Severity})\n| where '*' in ({Scope})    or Scope    in ({Scope})\n| where '*' in ({Users})    or User     in ({Users});\nActivations\n| where Country != 'Unknown' and isnotnull(Latitude) and isnotnull(Longitude)\n| summarize Activations = count(), Users = dcount(User), Critical = countif(Severity == 'Critical'),\n            Latitude = avg(Latitude), Longitude = avg(Longitude) by Country\n| extend Label = strcat(Country, ' (', Activations, ')')\n",
+        "size": 2,
+        "title": "Where activations come from",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "map",
+        "mapSettings": {
+          "locInfo": "LatLong",
+          "latitude": "Latitude",
+          "longitude": "Longitude",
+          "sizeSettings": "Activations",
+          "sizeAggregation": "Sum",
+          "labelSettings": "Label",
+          "legendMetric": "Activations",
+          "legendAggregation": "Sum",
+          "itemColorSettings": {
+            "nodeColorField": "Critical",
+            "colorAggregation": "Sum",
+            "type": "heatmap",
+            "heatmapPalette": "redBright"
+          }
+        }
+      },
+      "name": "map-countries",
+      "customWidth": "55"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "// ---- PIM Activation Monitor: shared base (generated, do not edit per step) ----\nlet CriticalRoles = split(tolower(replace_regex(trim(@'\\s+', '{CriticalRoles}'), @'\\s*,\\s*', ',')), ',');\nlet HighRoles     = split(tolower(replace_regex(trim(@'\\s+', '{HighRoles}'),     @'\\s*,\\s*', ',')), ',');\nlet HomeCountryParam = toupper(trim(@'\\s+', '{HomeCountry}'));\n// IP -> geo lookup from sign-in logs (AuditLogs carries no location). Looks back 7 days\n// before the selected range so the IP that performed the activation is usually known.\nlet IpGeo = SigninLogs\n| where TimeGenerated between (datetime({TimeRange:start}) - 7d .. datetime({TimeRange:end}))\n| where isnotempty(IPAddress) and isnotempty(tostring(LocationDetails.countryOrRegion))\n| summarize arg_max(TimeGenerated, LocationDetails) by IPAddress\n| project IPAddress,\n          Country   = toupper(tostring(LocationDetails.countryOrRegion)),\n          City      = tostring(LocationDetails.city),\n          Latitude  = toreal(LocationDetails.geoCoordinates.latitude),\n          Longitude = toreal(LocationDetails.geoCoordinates.longitude);\nlet Raw = materialize(AuditLogs\n| where TimeGenerated {TimeRange}\n| where LoggedByService =~ 'PIM'\n| where OperationName =~ 'Add member to role completed (PIM activation)'\n| where Result =~ 'success'\n| mv-apply R = TargetResources on (\n    summarize Role        = take_anyif(tostring(R.displayName), R.type =~ 'Role'),\n              RoleId      = take_anyif(tostring(R.id), R.type =~ 'Role'),\n              TargetGroup = take_anyif(tostring(R.displayName), R.type =~ 'Group'),\n              TargetUser  = take_anyif(tostring(R.userPrincipalName), R.type =~ 'User'))\n| mv-apply D = AdditionalDetails on (\n    summarize Justification    = take_anyif(tostring(D.value), D.key =~ 'Justification'),\n              DetailIp         = take_anyif(tostring(D.value), D.key =~ 'ipaddr'),\n              StartTime        = take_anyif(todatetime(D.value), D.key =~ 'StartTime'),\n              ExpirationTime   = take_anyif(todatetime(D.value), D.key =~ 'ExpirationTime'),\n              MfaAuthenticated = take_anyif(tostring(D.value), D.key =~ 'IsAuthenticatedWithMfa'),\n              ApprovalRequired = take_anyif(tostring(D.value), D.key =~ 'IsActivationRequireApproval'),\n              UserAgent        = take_anyif(tostring(D.value), D.key =~ 'UserAgent'),\n              RequestId        = take_anyif(tostring(D.value), D.key =~ 'RoleAssignmentRequestId'))\n| extend User            = tolower(coalesce(tostring(InitiatedBy.user.userPrincipalName), TargetUser))\n| extend UserDisplayName = coalesce(tostring(InitiatedBy.user.displayName), User)\n| extend IPAddress       = coalesce(DetailIp, tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress))\n| extend Scope = case(Category =~ 'RoleManagement',     'Entra role',\n                      Category =~ 'GroupManagement',    'Group',\n                      Category =~ 'ResourceManagement', 'Azure resource',\n                      Category)\n| extend Severity = case(set_has_element(CriticalRoles, tolower(Role)) or set_has_element(CriticalRoles, tolower(TargetGroup)), 'Critical',\n                         set_has_element(HighRoles,     tolower(Role)) or set_has_element(HighRoles,     tolower(TargetGroup)), 'High',\n                         'Standard')\n| extend SeverityRank = case(Severity == 'Critical', 0, Severity == 'High', 1, 2)\n| extend Role = iff(Scope == 'Group' and isnotempty(TargetGroup), strcat(TargetGroup, ' / ', Role), Role)\n| extend DurationHours = round((ExpirationTime - StartTime) / 1h, 1)\n| extend MfaAuthenticated = iff(MfaAuthenticated =~ 'True', 'Yes', 'No')\n| extend ApprovalRequired = iff(ApprovalRequired =~ 'True', 'Yes', 'No')\n| join kind=leftouter IpGeo on IPAddress\n| project-away IPAddress1\n| extend Country = iff(isempty(Country), 'Unknown', Country));\n// Home country: explicit parameter, otherwise the most common country in the range.\nlet HomeCountry = iff(isnotempty(HomeCountryParam), HomeCountryParam,\n    toscalar(Raw | where Country != 'Unknown' | summarize c = count() by Country | top 1 by c | project Country));\nlet Activations = Raw\n| extend HomeCountry = HomeCountry\n| extend OutsideHome = Country != 'Unknown' and Country != HomeCountry\n| extend OffHours = hourofday(TimeGenerated) < 6 or hourofday(TimeGenerated) >= 18 or dayofweek(TimeGenerated) in (0d, 6d)\n| where '*' in ({Severity}) or Severity in ({Severity})\n| where '*' in ({Scope})    or Scope    in ({Scope})\n| where '*' in ({Users})    or User     in ({Users});\nActivations\n| summarize Activations = count(), Users = dcount(User), Critical = countif(Severity == 'Critical'),\n            Worst = min(SeverityRank), IPs = dcount(IPAddress), LastSeen = max(TimeGenerated) by Country\n| extend Severity = case(Worst == 0, 'Critical', Worst == 1, 'High', 'Standard')\n| extend Home = case(Country == 'Unknown', 'Unknown', Country == HomeCountry, 'Home', 'Outside')\n| order by Worst asc, Activations desc\n| project Severity, Country, Home, Activations, Critical, Users, IPs, LastSeen\n",
+        "size": 2,
+        "title": "Countries",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "table",
+        "gridSettings": {
+          "formatters": [
+            {
+              "columnMatch": "Severity",
+              "formatter": 18,
+              "formatOptions": {
+                "thresholdsOptions": "icons",
+                "thresholdsGrid": [
+                  {
+                    "operator": "==",
+                    "thresholdValue": "Critical",
+                    "representation": "critical",
+                    "text": "{0}{1}"
+                  },
+                  {
+                    "operator": "==",
+                    "thresholdValue": "High",
+                    "representation": "warning",
+                    "text": "{0}{1}"
+                  },
+                  {
+                    "operator": "Default",
+                    "thresholdValue": null,
+                    "representation": "success",
+                    "text": "{0}{1}"
+                  }
+                ]
+              }
+            },
+            {
+              "columnMatch": "Home",
+              "formatter": 18,
+              "formatOptions": {
+                "thresholdsOptions": "colors",
+                "thresholdsGrid": [
+                  {
+                    "operator": "==",
+                    "thresholdValue": "Outside",
+                    "representation": "redBright",
+                    "text": "{0}{1}"
+                  },
+                  {
+                    "operator": "==",
+                    "thresholdValue": "Unknown",
+                    "representation": "gray",
+                    "text": "{0}{1}"
+                  },
+                  {
+                    "operator": "Default",
+                    "thresholdValue": null,
+                    "representation": "green",
+                    "text": "{0}{1}"
+                  }
+                ]
+              }
+            },
+            {
+              "columnMatch": "Activations",
+              "formatter": 4,
+              "formatOptions": {
+                "palette": "blue"
+              }
+            },
+            {
+              "columnMatch": "Critical",
+              "formatter": 4,
+              "formatOptions": {
+                "palette": "redBright"
+              }
+            }
+          ],
+          "labelSettings": [
+            {
+              "columnId": "Severity",
+              "label": "Worst role"
+            },
+            {
+              "columnId": "IPs",
+              "label": "Distinct IPs"
+            },
+            {
+              "columnId": "LastSeen",
+              "label": "Last activation (UTC)"
+            }
+          ]
+        }
+      },
+      "name": "grid-countries",
+      "customWidth": "45"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "// ---- PIM Activation Monitor: shared base (generated, do not edit per step) ----\nlet CriticalRoles = split(tolower(replace_regex(trim(@'\\s+', '{CriticalRoles}'), @'\\s*,\\s*', ',')), ',');\nlet HighRoles     = split(tolower(replace_regex(trim(@'\\s+', '{HighRoles}'),     @'\\s*,\\s*', ',')), ',');\nlet HomeCountryParam = toupper(trim(@'\\s+', '{HomeCountry}'));\n// IP -> geo lookup from sign-in logs (AuditLogs carries no location). Looks back 7 days\n// before the selected range so the IP that performed the activation is usually known.\nlet IpGeo = SigninLogs\n| where TimeGenerated between (datetime({TimeRange:start}) - 7d .. datetime({TimeRange:end}))\n| where isnotempty(IPAddress) and isnotempty(tostring(LocationDetails.countryOrRegion))\n| summarize arg_max(TimeGenerated, LocationDetails) by IPAddress\n| project IPAddress,\n          Country   = toupper(tostring(LocationDetails.countryOrRegion)),\n          City      = tostring(LocationDetails.city),\n          Latitude  = toreal(LocationDetails.geoCoordinates.latitude),\n          Longitude = toreal(LocationDetails.geoCoordinates.longitude);\nlet Raw = materialize(AuditLogs\n| where TimeGenerated {TimeRange}\n| where LoggedByService =~ 'PIM'\n| where OperationName =~ 'Add member to role completed (PIM activation)'\n| where Result =~ 'success'\n| mv-apply R = TargetResources on (\n    summarize Role        = take_anyif(tostring(R.displayName), R.type =~ 'Role'),\n              RoleId      = take_anyif(tostring(R.id), R.type =~ 'Role'),\n              TargetGroup = take_anyif(tostring(R.displayName), R.type =~ 'Group'),\n              TargetUser  = take_anyif(tostring(R.userPrincipalName), R.type =~ 'User'))\n| mv-apply D = AdditionalDetails on (\n    summarize Justification    = take_anyif(tostring(D.value), D.key =~ 'Justification'),\n              DetailIp         = take_anyif(tostring(D.value), D.key =~ 'ipaddr'),\n              StartTime        = take_anyif(todatetime(D.value), D.key =~ 'StartTime'),\n              ExpirationTime   = take_anyif(todatetime(D.value), D.key =~ 'ExpirationTime'),\n              MfaAuthenticated = take_anyif(tostring(D.value), D.key =~ 'IsAuthenticatedWithMfa'),\n              ApprovalRequired = take_anyif(tostring(D.value), D.key =~ 'IsActivationRequireApproval'),\n              UserAgent        = take_anyif(tostring(D.value), D.key =~ 'UserAgent'),\n              RequestId        = take_anyif(tostring(D.value), D.key =~ 'RoleAssignmentRequestId'))\n| extend User            = tolower(coalesce(tostring(InitiatedBy.user.userPrincipalName), TargetUser))\n| extend UserDisplayName = coalesce(tostring(InitiatedBy.user.displayName), User)\n| extend IPAddress       = coalesce(DetailIp, tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress))\n| extend Scope = case(Category =~ 'RoleManagement',     'Entra role',\n                      Category =~ 'GroupManagement',    'Group',\n                      Category =~ 'ResourceManagement', 'Azure resource',\n                      Category)\n| extend Severity = case(set_has_element(CriticalRoles, tolower(Role)) or set_has_element(CriticalRoles, tolower(TargetGroup)), 'Critical',\n                         set_has_element(HighRoles,     tolower(Role)) or set_has_element(HighRoles,     tolower(TargetGroup)), 'High',\n                         'Standard')\n| extend SeverityRank = case(Severity == 'Critical', 0, Severity == 'High', 1, 2)\n| extend Role = iff(Scope == 'Group' and isnotempty(TargetGroup), strcat(TargetGroup, ' / ', Role), Role)\n| extend DurationHours = round((ExpirationTime - StartTime) / 1h, 1)\n| extend MfaAuthenticated = iff(MfaAuthenticated =~ 'True', 'Yes', 'No')\n| extend ApprovalRequired = iff(ApprovalRequired =~ 'True', 'Yes', 'No')\n| join kind=leftouter IpGeo on IPAddress\n| project-away IPAddress1\n| extend Country = iff(isempty(Country), 'Unknown', Country));\n// Home country: explicit parameter, otherwise the most common country in the range.\nlet HomeCountry = iff(isnotempty(HomeCountryParam), HomeCountryParam,\n    toscalar(Raw | where Country != 'Unknown' | summarize c = count() by Country | top 1 by c | project Country));\nlet Activations = Raw\n| extend HomeCountry = HomeCountry\n| extend OutsideHome = Country != 'Unknown' and Country != HomeCountry\n| extend OffHours = hourofday(TimeGenerated) < 6 or hourofday(TimeGenerated) >= 18 or dayofweek(TimeGenerated) in (0d, 6d)\n| where '*' in ({Severity}) or Severity in ({Severity})\n| where '*' in ({Scope})    or Scope    in ({Scope})\n| where '*' in ({Users})    or User     in ({Users});\nlet byRole = Activations\n| summarize Activations = count(), Users = dcount(User), Countries = dcountif(Country, Country != 'Unknown'),\n            AvgHours = round(avg(DurationHours), 1), LastActivation = max(TimeGenerated),\n            Severity = take_any(Severity), SeverityRank = min(SeverityRank), Scope = take_any(Scope) by Role;\nlet trend = Activations\n| make-series Trend = count() default = 0 on TimeGenerated from datetime({TimeRange:start}) to datetime({TimeRange:end}) step {TimeRange:grain} by Role\n| project Role, Trend;\nbyRole\n| join kind=leftouter trend on Role\n| order by SeverityRank asc, Activations desc\n| project Severity, Role, Scope, Activations, Trend, Users, Countries, AvgHours, LastActivation\n",
+        "size": 0,
+        "title": "Roles activated (select a row to filter the activation list)",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "table",
+        "exportFieldName": "Role",
+        "exportParameterName": "SelectedRole",
+        "exportDefaultValue": "*",
+        "gridSettings": {
+          "formatters": [
+            {
+              "columnMatch": "Severity",
+              "formatter": 18,
+              "formatOptions": {
+                "thresholdsOptions": "icons",
+                "thresholdsGrid": [
+                  {
+                    "operator": "==",
+                    "thresholdValue": "Critical",
+                    "representation": "critical",
+                    "text": "{0}{1}"
+                  },
+                  {
+                    "operator": "==",
+                    "thresholdValue": "High",
+                    "representation": "warning",
+                    "text": "{0}{1}"
+                  },
+                  {
+                    "operator": "Default",
+                    "thresholdValue": null,
+                    "representation": "success",
+                    "text": "{0}{1}"
+                  }
+                ]
+              }
+            },
+            {
+              "columnMatch": "Activations",
+              "formatter": 4,
+              "formatOptions": {
+                "palette": "blue"
+              }
+            },
+            {
+              "columnMatch": "Trend",
+              "formatter": 9,
+              "formatOptions": {
+                "min": 0,
+                "palette": "blue"
+              }
+            }
+          ],
+          "labelSettings": [
+            {
+              "columnId": "AvgHours",
+              "label": "Avg. duration (h)"
+            },
+            {
+              "columnId": "LastActivation",
+              "label": "Last activation (UTC)"
+            }
+          ]
+        }
+      },
+      "name": "grid-roles"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "// ---- PIM Activation Monitor: shared base (generated, do not edit per step) ----\nlet CriticalRoles = split(tolower(replace_regex(trim(@'\\s+', '{CriticalRoles}'), @'\\s*,\\s*', ',')), ',');\nlet HighRoles     = split(tolower(replace_regex(trim(@'\\s+', '{HighRoles}'),     @'\\s*,\\s*', ',')), ',');\nlet HomeCountryParam = toupper(trim(@'\\s+', '{HomeCountry}'));\n// IP -> geo lookup from sign-in logs (AuditLogs carries no location). Looks back 7 days\n// before the selected range so the IP that performed the activation is usually known.\nlet IpGeo = SigninLogs\n| where TimeGenerated between (datetime({TimeRange:start}) - 7d .. datetime({TimeRange:end}))\n| where isnotempty(IPAddress) and isnotempty(tostring(LocationDetails.countryOrRegion))\n| summarize arg_max(TimeGenerated, LocationDetails) by IPAddress\n| project IPAddress,\n          Country   = toupper(tostring(LocationDetails.countryOrRegion)),\n          City      = tostring(LocationDetails.city),\n          Latitude  = toreal(LocationDetails.geoCoordinates.latitude),\n          Longitude = toreal(LocationDetails.geoCoordinates.longitude);\nlet Raw = materialize(AuditLogs\n| where TimeGenerated {TimeRange}\n| where LoggedByService =~ 'PIM'\n| where OperationName =~ 'Add member to role completed (PIM activation)'\n| where Result =~ 'success'\n| mv-apply R = TargetResources on (\n    summarize Role        = take_anyif(tostring(R.displayName), R.type =~ 'Role'),\n              RoleId      = take_anyif(tostring(R.id), R.type =~ 'Role'),\n              TargetGroup = take_anyif(tostring(R.displayName), R.type =~ 'Group'),\n              TargetUser  = take_anyif(tostring(R.userPrincipalName), R.type =~ 'User'))\n| mv-apply D = AdditionalDetails on (\n    summarize Justification    = take_anyif(tostring(D.value), D.key =~ 'Justification'),\n              DetailIp         = take_anyif(tostring(D.value), D.key =~ 'ipaddr'),\n              StartTime        = take_anyif(todatetime(D.value), D.key =~ 'StartTime'),\n              ExpirationTime   = take_anyif(todatetime(D.value), D.key =~ 'ExpirationTime'),\n              MfaAuthenticated = take_anyif(tostring(D.value), D.key =~ 'IsAuthenticatedWithMfa'),\n              ApprovalRequired = take_anyif(tostring(D.value), D.key =~ 'IsActivationRequireApproval'),\n              UserAgent        = take_anyif(tostring(D.value), D.key =~ 'UserAgent'),\n              RequestId        = take_anyif(tostring(D.value), D.key =~ 'RoleAssignmentRequestId'))\n| extend User            = tolower(coalesce(tostring(InitiatedBy.user.userPrincipalName), TargetUser))\n| extend UserDisplayName = coalesce(tostring(InitiatedBy.user.displayName), User)\n| extend IPAddress       = coalesce(DetailIp, tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress))\n| extend Scope = case(Category =~ 'RoleManagement',     'Entra role',\n                      Category =~ 'GroupManagement',    'Group',\n                      Category =~ 'ResourceManagement', 'Azure resource',\n                      Category)\n| extend Severity = case(set_has_element(CriticalRoles, tolower(Role)) or set_has_element(CriticalRoles, tolower(TargetGroup)), 'Critical',\n                         set_has_element(HighRoles,     tolower(Role)) or set_has_element(HighRoles,     tolower(TargetGroup)), 'High',\n                         'Standard')\n| extend SeverityRank = case(Severity == 'Critical', 0, Severity == 'High', 1, 2)\n| extend Role = iff(Scope == 'Group' and isnotempty(TargetGroup), strcat(TargetGroup, ' / ', Role), Role)\n| extend DurationHours = round((ExpirationTime - StartTime) / 1h, 1)\n| extend MfaAuthenticated = iff(MfaAuthenticated =~ 'True', 'Yes', 'No')\n| extend ApprovalRequired = iff(ApprovalRequired =~ 'True', 'Yes', 'No')\n| join kind=leftouter IpGeo on IPAddress\n| project-away IPAddress1\n| extend Country = iff(isempty(Country), 'Unknown', Country));\n// Home country: explicit parameter, otherwise the most common country in the range.\nlet HomeCountry = iff(isnotempty(HomeCountryParam), HomeCountryParam,\n    toscalar(Raw | where Country != 'Unknown' | summarize c = count() by Country | top 1 by c | project Country));\nlet Activations = Raw\n| extend HomeCountry = HomeCountry\n| extend OutsideHome = Country != 'Unknown' and Country != HomeCountry\n| extend OffHours = hourofday(TimeGenerated) < 6 or hourofday(TimeGenerated) >= 18 or dayofweek(TimeGenerated) in (0d, 6d)\n| where '*' in ({Severity}) or Severity in ({Severity})\n| where '*' in ({Scope})    or Scope    in ({Scope})\n| where '*' in ({Users})    or User     in ({Users});\nActivations\n| summarize Activations = count(), Critical = countif(Severity == 'Critical'), Worst = min(SeverityRank),\n            Roles = strcat_array(make_set(Role, 12), ', '),\n            Countries = strcat_array(make_set(Country, 8), ', '),\n            IPs = dcount(IPAddress), OutsideHome = countif(OutsideHome), NoMfa = countif(MfaAuthenticated == 'No'),\n            LastActivation = max(TimeGenerated) by User, UserDisplayName\n| extend Severity = case(Worst == 0, 'Critical', Worst == 1, 'High', 'Standard')\n| order by Worst asc, Critical desc, Activations desc\n| project Severity, User, UserDisplayName, Activations, Critical, Roles, Countries, IPs, OutsideHome, NoMfa, LastActivation\n",
+        "size": 0,
+        "title": "Users (select a row to filter the activation list)",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "table",
+        "exportFieldName": "User",
+        "exportParameterName": "SelectedUser",
+        "exportDefaultValue": "*",
+        "gridSettings": {
+          "formatters": [
+            {
+              "columnMatch": "Severity",
+              "formatter": 18,
+              "formatOptions": {
+                "thresholdsOptions": "icons",
+                "thresholdsGrid": [
+                  {
+                    "operator": "==",
+                    "thresholdValue": "Critical",
+                    "representation": "critical",
+                    "text": "{0}{1}"
+                  },
+                  {
+                    "operator": "==",
+                    "thresholdValue": "High",
+                    "representation": "warning",
+                    "text": "{0}{1}"
+                  },
+                  {
+                    "operator": "Default",
+                    "thresholdValue": null,
+                    "representation": "success",
+                    "text": "{0}{1}"
+                  }
+                ]
+              }
+            },
+            {
+              "columnMatch": "Activations",
+              "formatter": 4,
+              "formatOptions": {
+                "palette": "blue"
+              }
+            },
+            {
+              "columnMatch": "Critical",
+              "formatter": 4,
+              "formatOptions": {
+                "palette": "redBright"
+              }
+            },
+            {
+              "columnMatch": "OutsideHome",
+              "formatter": 18,
+              "formatOptions": {
+                "thresholdsOptions": "colors",
+                "thresholdsGrid": [
+                  {
+                    "operator": ">",
+                    "thresholdValue": 0,
+                    "representation": "redBright",
+                    "text": "{0}{1}"
+                  },
+                  {
+                    "operator": "Default",
+                    "thresholdValue": null,
+                    "representation": "green",
+                    "text": "{0}{1}"
+                  }
+                ]
+              }
+            },
+            {
+              "columnMatch": "NoMfa",
+              "formatter": 18,
+              "formatOptions": {
+                "thresholdsOptions": "colors",
+                "thresholdsGrid": [
+                  {
+                    "operator": ">",
+                    "thresholdValue": 0,
+                    "representation": "redBright",
+                    "text": "{0}{1}"
+                  },
+                  {
+                    "operator": "Default",
+                    "thresholdValue": null,
+                    "representation": "green",
+                    "text": "{0}{1}"
+                  }
+                ]
+              }
+            }
+          ],
+          "labelSettings": [
+            {
+              "columnId": "UserDisplayName",
+              "label": "Display name"
+            },
+            {
+              "columnId": "IPs",
+              "label": "Distinct IPs"
+            },
+            {
+              "columnId": "OutsideHome",
+              "label": "Outside home"
+            },
+            {
+              "columnId": "NoMfa",
+              "label": "No MFA"
+            },
+            {
+              "columnId": "LastActivation",
+              "label": "Last activation (UTC)"
+            }
+          ]
+        }
+      },
+      "name": "grid-users"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "// ---- PIM Activation Monitor: shared base (generated, do not edit per step) ----\nlet CriticalRoles = split(tolower(replace_regex(trim(@'\\s+', '{CriticalRoles}'), @'\\s*,\\s*', ',')), ',');\nlet HighRoles     = split(tolower(replace_regex(trim(@'\\s+', '{HighRoles}'),     @'\\s*,\\s*', ',')), ',');\nlet HomeCountryParam = toupper(trim(@'\\s+', '{HomeCountry}'));\n// IP -> geo lookup from sign-in logs (AuditLogs carries no location). Looks back 7 days\n// before the selected range so the IP that performed the activation is usually known.\nlet IpGeo = SigninLogs\n| where TimeGenerated between (datetime({TimeRange:start}) - 7d .. datetime({TimeRange:end}))\n| where isnotempty(IPAddress) and isnotempty(tostring(LocationDetails.countryOrRegion))\n| summarize arg_max(TimeGenerated, LocationDetails) by IPAddress\n| project IPAddress,\n          Country   = toupper(tostring(LocationDetails.countryOrRegion)),\n          City      = tostring(LocationDetails.city),\n          Latitude  = toreal(LocationDetails.geoCoordinates.latitude),\n          Longitude = toreal(LocationDetails.geoCoordinates.longitude);\nlet Raw = materialize(AuditLogs\n| where TimeGenerated {TimeRange}\n| where LoggedByService =~ 'PIM'\n| where OperationName =~ 'Add member to role completed (PIM activation)'\n| where Result =~ 'success'\n| mv-apply R = TargetResources on (\n    summarize Role        = take_anyif(tostring(R.displayName), R.type =~ 'Role'),\n              RoleId      = take_anyif(tostring(R.id), R.type =~ 'Role'),\n              TargetGroup = take_anyif(tostring(R.displayName), R.type =~ 'Group'),\n              TargetUser  = take_anyif(tostring(R.userPrincipalName), R.type =~ 'User'))\n| mv-apply D = AdditionalDetails on (\n    summarize Justification    = take_anyif(tostring(D.value), D.key =~ 'Justification'),\n              DetailIp         = take_anyif(tostring(D.value), D.key =~ 'ipaddr'),\n              StartTime        = take_anyif(todatetime(D.value), D.key =~ 'StartTime'),\n              ExpirationTime   = take_anyif(todatetime(D.value), D.key =~ 'ExpirationTime'),\n              MfaAuthenticated = take_anyif(tostring(D.value), D.key =~ 'IsAuthenticatedWithMfa'),\n              ApprovalRequired = take_anyif(tostring(D.value), D.key =~ 'IsActivationRequireApproval'),\n              UserAgent        = take_anyif(tostring(D.value), D.key =~ 'UserAgent'),\n              RequestId        = take_anyif(tostring(D.value), D.key =~ 'RoleAssignmentRequestId'))\n| extend User            = tolower(coalesce(tostring(InitiatedBy.user.userPrincipalName), TargetUser))\n| extend UserDisplayName = coalesce(tostring(InitiatedBy.user.displayName), User)\n| extend IPAddress       = coalesce(DetailIp, tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress))\n| extend Scope = case(Category =~ 'RoleManagement',     'Entra role',\n                      Category =~ 'GroupManagement',    'Group',\n                      Category =~ 'ResourceManagement', 'Azure resource',\n                      Category)\n| extend Severity = case(set_has_element(CriticalRoles, tolower(Role)) or set_has_element(CriticalRoles, tolower(TargetGroup)), 'Critical',\n                         set_has_element(HighRoles,     tolower(Role)) or set_has_element(HighRoles,     tolower(TargetGroup)), 'High',\n                         'Standard')\n| extend SeverityRank = case(Severity == 'Critical', 0, Severity == 'High', 1, 2)\n| extend Role = iff(Scope == 'Group' and isnotempty(TargetGroup), strcat(TargetGroup, ' / ', Role), Role)\n| extend DurationHours = round((ExpirationTime - StartTime) / 1h, 1)\n| extend MfaAuthenticated = iff(MfaAuthenticated =~ 'True', 'Yes', 'No')\n| extend ApprovalRequired = iff(ApprovalRequired =~ 'True', 'Yes', 'No')\n| join kind=leftouter IpGeo on IPAddress\n| project-away IPAddress1\n| extend Country = iff(isempty(Country), 'Unknown', Country));\n// Home country: explicit parameter, otherwise the most common country in the range.\nlet HomeCountry = iff(isnotempty(HomeCountryParam), HomeCountryParam,\n    toscalar(Raw | where Country != 'Unknown' | summarize c = count() by Country | top 1 by c | project Country));\nlet Activations = Raw\n| extend HomeCountry = HomeCountry\n| extend OutsideHome = Country != 'Unknown' and Country != HomeCountry\n| extend OffHours = hourofday(TimeGenerated) < 6 or hourofday(TimeGenerated) >= 18 or dayofweek(TimeGenerated) in (0d, 6d)\n| where '*' in ({Severity}) or Severity in ({Severity})\n| where '*' in ({Scope})    or Scope    in ({Scope})\n| where '*' in ({Users})    or User     in ({Users});\nunion isfuzzy=true\n  (Activations | where Severity == 'Critical' and OffHours\n     | extend Finding = 'Critical role activated off-hours (before 06:00 / after 18:00 UTC, or weekend)', Severity = 'Critical'),\n  (Activations | where OutsideHome\n     | extend Finding = strcat('Activation from outside home country ', HomeCountry), Severity = iff(Severity == 'Critical', 'Critical', 'High')),\n  (Activations | where MfaAuthenticated == 'No'\n     | extend Finding = 'No MFA recorded on the activation', Severity = 'Critical'),\n  (Activations | where strlen(Justification) < 5\n     | extend Finding = 'Missing or trivial justification', Severity = 'High'),\n  (Activations | where Country == 'Unknown'\n     | extend Finding = 'Activation IP not seen in sign-in logs (location unknown)', Severity = 'Standard')\n| summarize Count = count(), Users = dcount(User), Example = take_any(strcat(User, ' - ', Role)), Last = max(TimeGenerated) by Finding, Severity\n| extend Rank = case(Severity == 'Critical', 0, Severity == 'High', 1, 2)\n| order by Rank asc, Count desc\n| project Severity, Finding, Count, Users, Example, Last\n",
+        "size": 0,
+        "title": "Findings worth a second look",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "table",
+        "gridSettings": {
+          "formatters": [
+            {
+              "columnMatch": "Severity",
+              "formatter": 18,
+              "formatOptions": {
+                "thresholdsOptions": "icons",
+                "thresholdsGrid": [
+                  {
+                    "operator": "==",
+                    "thresholdValue": "Critical",
+                    "representation": "critical",
+                    "text": "{0}{1}"
+                  },
+                  {
+                    "operator": "==",
+                    "thresholdValue": "High",
+                    "representation": "warning",
+                    "text": "{0}{1}"
+                  },
+                  {
+                    "operator": "Default",
+                    "thresholdValue": null,
+                    "representation": "success",
+                    "text": "{0}{1}"
+                  }
+                ]
+              }
+            },
+            {
+              "columnMatch": "Count",
+              "formatter": 4,
+              "formatOptions": {
+                "palette": "orange"
+              }
+            }
+          ],
+          "labelSettings": [
+            {
+              "columnId": "Last",
+              "label": "Last seen (UTC)"
+            }
+          ]
+        }
+      },
+      "name": "grid-findings",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "// ---- PIM Activation Monitor: shared base (generated, do not edit per step) ----\nlet CriticalRoles = split(tolower(replace_regex(trim(@'\\s+', '{CriticalRoles}'), @'\\s*,\\s*', ',')), ',');\nlet HighRoles     = split(tolower(replace_regex(trim(@'\\s+', '{HighRoles}'),     @'\\s*,\\s*', ',')), ',');\nlet HomeCountryParam = toupper(trim(@'\\s+', '{HomeCountry}'));\n// IP -> geo lookup from sign-in logs (AuditLogs carries no location). Looks back 7 days\n// before the selected range so the IP that performed the activation is usually known.\nlet IpGeo = SigninLogs\n| where TimeGenerated between (datetime({TimeRange:start}) - 7d .. datetime({TimeRange:end}))\n| where isnotempty(IPAddress) and isnotempty(tostring(LocationDetails.countryOrRegion))\n| summarize arg_max(TimeGenerated, LocationDetails) by IPAddress\n| project IPAddress,\n          Country   = toupper(tostring(LocationDetails.countryOrRegion)),\n          City      = tostring(LocationDetails.city),\n          Latitude  = toreal(LocationDetails.geoCoordinates.latitude),\n          Longitude = toreal(LocationDetails.geoCoordinates.longitude);\nlet Raw = materialize(AuditLogs\n| where TimeGenerated {TimeRange}\n| where LoggedByService =~ 'PIM'\n| where OperationName =~ 'Add member to role completed (PIM activation)'\n| where Result =~ 'success'\n| mv-apply R = TargetResources on (\n    summarize Role        = take_anyif(tostring(R.displayName), R.type =~ 'Role'),\n              RoleId      = take_anyif(tostring(R.id), R.type =~ 'Role'),\n              TargetGroup = take_anyif(tostring(R.displayName), R.type =~ 'Group'),\n              TargetUser  = take_anyif(tostring(R.userPrincipalName), R.type =~ 'User'))\n| mv-apply D = AdditionalDetails on (\n    summarize Justification    = take_anyif(tostring(D.value), D.key =~ 'Justification'),\n              DetailIp         = take_anyif(tostring(D.value), D.key =~ 'ipaddr'),\n              StartTime        = take_anyif(todatetime(D.value), D.key =~ 'StartTime'),\n              ExpirationTime   = take_anyif(todatetime(D.value), D.key =~ 'ExpirationTime'),\n              MfaAuthenticated = take_anyif(tostring(D.value), D.key =~ 'IsAuthenticatedWithMfa'),\n              ApprovalRequired = take_anyif(tostring(D.value), D.key =~ 'IsActivationRequireApproval'),\n              UserAgent        = take_anyif(tostring(D.value), D.key =~ 'UserAgent'),\n              RequestId        = take_anyif(tostring(D.value), D.key =~ 'RoleAssignmentRequestId'))\n| extend User            = tolower(coalesce(tostring(InitiatedBy.user.userPrincipalName), TargetUser))\n| extend UserDisplayName = coalesce(tostring(InitiatedBy.user.displayName), User)\n| extend IPAddress       = coalesce(DetailIp, tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress))\n| extend Scope = case(Category =~ 'RoleManagement',     'Entra role',\n                      Category =~ 'GroupManagement',    'Group',\n                      Category =~ 'ResourceManagement', 'Azure resource',\n                      Category)\n| extend Severity = case(set_has_element(CriticalRoles, tolower(Role)) or set_has_element(CriticalRoles, tolower(TargetGroup)), 'Critical',\n                         set_has_element(HighRoles,     tolower(Role)) or set_has_element(HighRoles,     tolower(TargetGroup)), 'High',\n                         'Standard')\n| extend SeverityRank = case(Severity == 'Critical', 0, Severity == 'High', 1, 2)\n| extend Role = iff(Scope == 'Group' and isnotempty(TargetGroup), strcat(TargetGroup, ' / ', Role), Role)\n| extend DurationHours = round((ExpirationTime - StartTime) / 1h, 1)\n| extend MfaAuthenticated = iff(MfaAuthenticated =~ 'True', 'Yes', 'No')\n| extend ApprovalRequired = iff(ApprovalRequired =~ 'True', 'Yes', 'No')\n| join kind=leftouter IpGeo on IPAddress\n| project-away IPAddress1\n| extend Country = iff(isempty(Country), 'Unknown', Country));\n// Home country: explicit parameter, otherwise the most common country in the range.\nlet HomeCountry = iff(isnotempty(HomeCountryParam), HomeCountryParam,\n    toscalar(Raw | where Country != 'Unknown' | summarize c = count() by Country | top 1 by c | project Country));\nlet Activations = Raw\n| extend HomeCountry = HomeCountry\n| extend OutsideHome = Country != 'Unknown' and Country != HomeCountry\n| extend OffHours = hourofday(TimeGenerated) < 6 or hourofday(TimeGenerated) >= 18 or dayofweek(TimeGenerated) in (0d, 6d)\n| where '*' in ({Severity}) or Severity in ({Severity})\n| where '*' in ({Scope})    or Scope    in ({Scope})\n| where '*' in ({Users})    or User     in ({Users});\nActivations\n| summarize Activations = count() by Hour = hourofday(TimeGenerated), Severity\n| order by Hour asc\n",
+        "size": 0,
+        "title": "Activations by hour of day (UTC)",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "barchart",
+        "chartSettings": {
+          "xAxis": "Hour",
+          "yAxis": [
+            "Activations"
+          ],
+          "group": "Severity",
+          "createOtherGroup": 0,
+          "showLegend": true,
+          "seriesLabelSettings": [
+            {
+              "seriesName": "Critical",
+              "color": "redBright"
+            },
+            {
+              "seriesName": "High",
+              "color": "yellow"
+            },
+            {
+              "seriesName": "Standard",
+              "color": "green"
+            }
+          ]
+        }
+      },
+      "name": "chart-hours",
+      "customWidth": "50"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "// ---- PIM Activation Monitor: shared base (generated, do not edit per step) ----\nlet CriticalRoles = split(tolower(replace_regex(trim(@'\\s+', '{CriticalRoles}'), @'\\s*,\\s*', ',')), ',');\nlet HighRoles     = split(tolower(replace_regex(trim(@'\\s+', '{HighRoles}'),     @'\\s*,\\s*', ',')), ',');\nlet HomeCountryParam = toupper(trim(@'\\s+', '{HomeCountry}'));\n// IP -> geo lookup from sign-in logs (AuditLogs carries no location). Looks back 7 days\n// before the selected range so the IP that performed the activation is usually known.\nlet IpGeo = SigninLogs\n| where TimeGenerated between (datetime({TimeRange:start}) - 7d .. datetime({TimeRange:end}))\n| where isnotempty(IPAddress) and isnotempty(tostring(LocationDetails.countryOrRegion))\n| summarize arg_max(TimeGenerated, LocationDetails) by IPAddress\n| project IPAddress,\n          Country   = toupper(tostring(LocationDetails.countryOrRegion)),\n          City      = tostring(LocationDetails.city),\n          Latitude  = toreal(LocationDetails.geoCoordinates.latitude),\n          Longitude = toreal(LocationDetails.geoCoordinates.longitude);\nlet Raw = materialize(AuditLogs\n| where TimeGenerated {TimeRange}\n| where LoggedByService =~ 'PIM'\n| where OperationName =~ 'Add member to role completed (PIM activation)'\n| where Result =~ 'success'\n| mv-apply R = TargetResources on (\n    summarize Role        = take_anyif(tostring(R.displayName), R.type =~ 'Role'),\n              RoleId      = take_anyif(tostring(R.id), R.type =~ 'Role'),\n              TargetGroup = take_anyif(tostring(R.displayName), R.type =~ 'Group'),\n              TargetUser  = take_anyif(tostring(R.userPrincipalName), R.type =~ 'User'))\n| mv-apply D = AdditionalDetails on (\n    summarize Justification    = take_anyif(tostring(D.value), D.key =~ 'Justification'),\n              DetailIp         = take_anyif(tostring(D.value), D.key =~ 'ipaddr'),\n              StartTime        = take_anyif(todatetime(D.value), D.key =~ 'StartTime'),\n              ExpirationTime   = take_anyif(todatetime(D.value), D.key =~ 'ExpirationTime'),\n              MfaAuthenticated = take_anyif(tostring(D.value), D.key =~ 'IsAuthenticatedWithMfa'),\n              ApprovalRequired = take_anyif(tostring(D.value), D.key =~ 'IsActivationRequireApproval'),\n              UserAgent        = take_anyif(tostring(D.value), D.key =~ 'UserAgent'),\n              RequestId        = take_anyif(tostring(D.value), D.key =~ 'RoleAssignmentRequestId'))\n| extend User            = tolower(coalesce(tostring(InitiatedBy.user.userPrincipalName), TargetUser))\n| extend UserDisplayName = coalesce(tostring(InitiatedBy.user.displayName), User)\n| extend IPAddress       = coalesce(DetailIp, tostring(InitiatedBy.user.ipAddress), tostring(InitiatedBy.app.ipAddress))\n| extend Scope = case(Category =~ 'RoleManagement',     'Entra role',\n                      Category =~ 'GroupManagement',    'Group',\n                      Category =~ 'ResourceManagement', 'Azure resource',\n                      Category)\n| extend Severity = case(set_has_element(CriticalRoles, tolower(Role)) or set_has_element(CriticalRoles, tolower(TargetGroup)), 'Critical',\n                         set_has_element(HighRoles,     tolower(Role)) or set_has_element(HighRoles,     tolower(TargetGroup)), 'High',\n                         'Standard')\n| extend SeverityRank = case(Severity == 'Critical', 0, Severity == 'High', 1, 2)\n| extend Role = iff(Scope == 'Group' and isnotempty(TargetGroup), strcat(TargetGroup, ' / ', Role), Role)\n| extend DurationHours = round((ExpirationTime - StartTime) / 1h, 1)\n| extend MfaAuthenticated = iff(MfaAuthenticated =~ 'True', 'Yes', 'No')\n| extend ApprovalRequired = iff(ApprovalRequired =~ 'True', 'Yes', 'No')\n| join kind=leftouter IpGeo on IPAddress\n| project-away IPAddress1\n| extend Country = iff(isempty(Country), 'Unknown', Country));\n// Home country: explicit parameter, otherwise the most common country in the range.\nlet HomeCountry = iff(isnotempty(HomeCountryParam), HomeCountryParam,\n    toscalar(Raw | where Country != 'Unknown' | summarize c = count() by Country | top 1 by c | project Country));\nlet Activations = Raw\n| extend HomeCountry = HomeCountry\n| extend OutsideHome = Country != 'Unknown' and Country != HomeCountry\n| extend OffHours = hourofday(TimeGenerated) < 6 or hourofday(TimeGenerated) >= 18 or dayofweek(TimeGenerated) in (0d, 6d)\n| where '*' in ({Severity}) or Severity in ({Severity})\n| where '*' in ({Scope})    or Scope    in ({Scope})\n| where '*' in ({Users})    or User     in ({Users});\nActivations\n| where '{SelectedRole}' == '*' or Role == '{SelectedRole}'\n| where '{SelectedUser}' == '*' or User == '{SelectedUser}'\n| extend Location = iff(Country == 'Unknown', 'Unknown', strcat(Country, iff(isempty(City), '', strcat(' / ', City))))\n| extend Browser = extract(@'(Edg|Chrome|Firefox|Safari)/\\d+', 0, UserAgent)\n| order by TimeGenerated desc\n| project TimeGenerated, Severity, User, Role, Scope, Location, OutsideHome, IPAddress, DurationHours, MfaAuthenticated, ApprovalRequired, Justification, Browser, RequestId\n",
+        "size": 0,
+        "title": "Activations: {SelectedUser} / {SelectedRole}",
+        "timeContext": {
+          "durationMs": 0
+        },
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "crossComponentResources": [
+          "{Workspace}"
+        ],
+        "visualization": "table",
+        "showExportToExcel": true,
+        "gridSettings": {
+          "formatters": [
+            {
+              "columnMatch": "Severity",
+              "formatter": 18,
+              "formatOptions": {
+                "thresholdsOptions": "icons",
+                "thresholdsGrid": [
+                  {
+                    "operator": "==",
+                    "thresholdValue": "Critical",
+                    "representation": "critical",
+                    "text": "{0}{1}"
+                  },
+                  {
+                    "operator": "==",
+                    "thresholdValue": "High",
+                    "representation": "warning",
+                    "text": "{0}{1}"
+                  },
+                  {
+                    "operator": "Default",
+                    "thresholdValue": null,
+                    "representation": "success",
+                    "text": "{0}{1}"
+                  }
+                ]
+              }
+            },
+            {
+              "columnMatch": "OutsideHome",
+              "formatter": 18,
+              "formatOptions": {
+                "thresholdsOptions": "colors",
+                "thresholdsGrid": [
+                  {
+                    "operator": "==",
+                    "thresholdValue": "true",
+                    "representation": "redBright",
+                    "text": "Outside"
+                  },
+                  {
+                    "operator": "Default",
+                    "thresholdValue": null,
+                    "representation": "green",
+                    "text": "Home"
+                  }
+                ]
+              }
+            },
+            {
+              "columnMatch": "MfaAuthenticated",
+              "formatter": 18,
+              "formatOptions": {
+                "thresholdsOptions": "colors",
+                "thresholdsGrid": [
+                  {
+                    "operator": "==",
+                    "thresholdValue": "No",
+                    "representation": "redBright",
+                    "text": "{0}{1}"
+                  },
+                  {
+                    "operator": "Default",
+                    "thresholdValue": null,
+                    "representation": "green",
+                    "text": "{0}{1}"
+                  }
+                ]
+              }
+            },
+            {
+              "columnMatch": "DurationHours",
+              "formatter": 4,
+              "formatOptions": {
+                "palette": "gray"
+              }
+            }
+          ],
+          "labelSettings": [
+            {
+              "columnId": "TimeGenerated",
+              "label": "Time (UTC)"
+            },
+            {
+              "columnId": "OutsideHome",
+              "label": "Outside home"
+            },
+            {
+              "columnId": "IPAddress",
+              "label": "IP address"
+            },
+            {
+              "columnId": "DurationHours",
+              "label": "Duration (h)"
+            },
+            {
+              "columnId": "MfaAuthenticated",
+              "label": "MFA"
+            },
+            {
+              "columnId": "ApprovalRequired",
+              "label": "Approval"
+            },
+            {
+              "columnId": "RequestId",
+              "label": "Role assignment request ID"
+            }
+          ],
+          "rowLimit": 1000
+        }
+      },
+      "name": "grid-activations"
+    },
+    {
+      "type": 1,
+      "content": {
+        "json": "Source: `AuditLogs` (service PIM, operation *Add member to role completed (PIM activation)*, result success) joined to `SigninLogs` on IP address for location. Requires Entra ID diagnostic settings for both tables. Template: EntraGate, [github.com/maskovli/entragate](https://github.com/maskovli/entragate), MIT."
+      },
+      "name": "footer"
+    }
+  ],
+  "isLocked": false,
+  "fallbackResourceIds": [
+    "azure monitor"
+  ],
+  "$schema": "https://github.com/Microsoft/Application-Insights-Workbooks/blob/master/schema/workbook.json"
+}
