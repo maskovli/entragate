@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- **Dashboard rework** — every section now comes back as a status envelope (`Ok` / `Denied` / `NotLicensed` / `Budget` / `Throttled` / `Error` / `Skipped`, the `posture/` vocabulary) whose `Value` is `$null` unless `Ok`, so "could not read" can never render as `0`. Lines are grouped **Needs attention** (red, then yellow) → **Healthy** → **Not assessed**, under a headline such as `3 need attention · 2 healthy · 1 not assessed · as of 14:02`. Every non-Ok line carries the real reason (Graph's own `error.code`/`message` via `Get-GateGraphErrorMessage`, `time budget`, or the licence message), and a `Denied` line names the scope it needs. The PIM line shows the soonest activation end: `2 PIM roles active · Global Administrator ends in 47 min`
+- **Dashboard snapshot per tenant** (`~/.entragate/dashboard/<tenantGuid>.json`, directory overridable with `ENTRAGATE_DASHBOARD`): the previous run's dashboard renders the moment sign-in completes, marked `as of <time> · cached, refreshing…`, and the fresh one replaces it with the change per counter (`137 expired (+3 since 14 Oct)`). Counts, timestamps, status words and reasons only — the value schema decides what is written, so no UPNs or ids reach disk. Best-effort like `profiles.json`: unreadable or unwritable warns once and the session carries on
+- Menu `D  Refresh dashboard` — re-collects within the budget and redraws; under `-NoDashboard` it is the way to get the counters at all. Returning from menu 1 re-collects the PIM section only, so an activated role shows up without a full collection. Headless runs get no new prompt and no screen clear
+- `Tests/Dashboard.Tests.ps1` — envelope, failure classification from synthetic Graph errors, collection order and budget, soonest-expiry lookup, severity grouping, headline, delta text, and snapshot read/write against a temp directory; none of it calls Graph
+- **Active PIM roles on the dashboard** — the PIM line now lists every active directory role beneath it, each with a T-minus countdown to its end (`T-06:10:32  Authentication Administrator`), `permanent` for standing assignments and `T-00:00:00 · expired` once an activation has lapsed; soonest end first, permanent last, scope shown when it is not tenant-wide. Display names come from one `roleDefinitions` call per session. The role list is part of the per-tenant snapshot (role names and scope ids only)
+- **Live countdown at the menu prompt** — while the menu waits for input, the role lines count down once a second from the end times already collected, with no Graph calls. Ticks only on an interactive, VT-capable terminal where the lines are still on screen and unwrapped; headless runs, `-NoDashboard` without a collected dashboard and narrow terminals get the static lines. A key press ends the tick and is read by the menu as before; a role reaching zero shows `expired` until the next `D` or return from menu 1
+
+### Changed
+- PIM line format: `● 3 PIM roles active · 32 eligible` as a header with one child line per active role, replacing the single-role `· <role> ends in 6 h 10 min` phrasing
+
+### Fixed
+- Dashboard reasons were hard-coded per line, so a section that ran out of time budget printed "needs Entra P2 + IdentityRiskyUser.Read.All"; the reason is now derived from the failure
+- The dashboard was a one-time snapshot: after activating a role from menu 1 the header kept saying "none active" until restart
+- Collection ran the access-review walk and the per-account break-glass checks before CA and risky users, so a budget hit cost exactly those two cheap counters; cheap counters now run first and the app-credential scan (up to ten pages of applications) last
+- The header tips column listed `1 PIM · 2 reviews · 3 break-glass · 9 auth` only; it now matches the real menu (1–9, D, T, Q)
+- Menu 9 `[R] Reload module` crashed the session after the re-import: `Import-Module -Force` removed the running module instance while `Start-EntraGate` was still executing, so the next `Write-Cyber` failed with "The term 'Write-Cyber' is not recognized" and dropped the operator to the prompt; the import now runs after the menu loop and only built-in cmdlets follow it. Reloading by name also loaded the installed module instead of the tree a worktree session (`tools/Start-EntraGateSession.ps1`) was launched from, leaving two instances loaded; the reload now imports the manifest path captured at startup, with `-Global` so `gate` keeps working at the prompt afterwards
+
 ## [0.2.0] - 2026-10-21
 
 ### Added

@@ -123,18 +123,31 @@ A tenant switch (`T`) restarts the session against the chosen tenant with a fres
 
 ### Reading the dashboard
 
-| Marker | Meaning |
-|---|---|
-| Green `✓` or `●` | Read succeeded and nothing needs attention, or roles are active |
-| Yellow `⚠` | Needs attention: pending reviews, expiring credentials, no break-glass accounts found |
-| Red `⚠` | Needs attention now: break-glass accounts failing checks, users at risk |
-| Grey `·` or `○` with `n/a` | Could not read. The line says why when the cause is known |
-| `· incomplete: …` | The time budget ran out before those sections were collected |
+The dashboard opens with one headline, for example `2 need attention · 2 healthy · 2 not
+assessed · as of 11:41`, followed by three groups:
 
-`n/a` is never zero. A section that could not be read is reported as such, and the counters it
-would have produced are not shown as clean. Raise `dashboardBudgetSeconds` in the tenant's config,
-set `includeReviews` to `false` for tenants where the review scan is slow, or use `-NoDashboard`
-when you only need the menu.
+| Group | Contents |
+|---|---|
+| **Needs attention** | Red lines first (break-glass accounts failing checks, users at risk), then yellow (pending reviews, expiring credentials, no break-glass accounts found). Each line names the menu to go to |
+| **Healthy** | Green lines: reads that succeeded with nothing to do, and the PIM line when roles are active |
+| **Not assessed** | Sections that could not be read, each with the real reason. `access denied — …` names the missing scope, `not licensed — …` means the tenant lacks the licence, `time budget` means the collection ran out of time before this section |
+
+A section under *Not assessed* is never shown as zero: *could not read* is never *nothing found*.
+Fix the cause (activate the role, obtain consent, raise `dashboardBudgetSeconds`, or set
+`includeReviews` to `false` for a tenant with a slow review scan), or record it as a known gap.
+
+**Snapshot and refresh.** The previous run's dashboard renders immediately after sign-in, marked
+`as of <time> · cached, refreshing…`, and fresh counters replace it with the change since last
+time, for example `137 expired (+3 since 14 Oct)`. `D` refreshes on demand, and returning from
+menu 1 re-collects the PIM section so an activated role shows up at once. With `-NoDashboard`,
+`D` is how you collect the counters at all.
+
+**Active roles.** The PIM line is a header, `● 3 PIM roles active · 32 eligible`, with one line
+per active directory role beneath it: `T-06:10:32  Authentication Administrator`, soonest end
+first, `permanent` for standing assignments, and `T-00:00:00 · expired` once an activation has
+lapsed. In an interactive terminal the countdown ticks every second while the menu waits for
+input; the first key you press stops it and is read by the menu as usual. The countdown uses
+the end times already collected, so it costs no Graph calls.
 
 ### Menu map
 
@@ -149,6 +162,7 @@ when you only need the menu.
 | 7 | Risky Users | Users at risk, recent detections | Nothing |
 | 8 | Apps & Licenses | Expiring credentials, SKU seats | Nothing |
 | 9 | Session & Auth | Session info | Switch account, reload module, disconnect |
+| D | Refresh dashboard | Re-collects the counters within the time budget | Nothing |
 | T | Change tenant | Saved profiles | Restarts the session against another tenant |
 | Q | Quit | | |
 
@@ -357,9 +371,10 @@ never needs a new terminal. The header's *What's new* lists the latest changelog
 | "Login failed" after about two minutes of nothing | The browser sign-in was not completed in time. MSAL gives up silently after about 120 s | Run again and complete the sign-in promptly. EntraGate explains the timeout when it happens |
 | `AADSTS90002` immediately | The tenant domain or GUID is mistyped, or the tenant does not exist | Correct the value. EntraGate resolves the tenant before opening a browser so this fails fast |
 | "Assembly with same name is already loaded" | Graph workload modules at a different version than Authentication | Install every workload module at the Authentication module's version. EntraGate prints the command |
-| A counter says `n/a (needs Policy.Read.All)` or similar | Missing consent, or a role that is PIM-eligible but not active | Activate the role (menu 1) and run again. If the scope was never consented, an admin must consent |
-| `· incomplete: …` under the dashboard | The time budget ran out | Raise `dashboardBudgetSeconds`, set `includeReviews` to `false`, or use `-NoDashboard` |
-| Risky users `n/a` | The tenant has no Entra ID P2 | Expected. Identity Protection data is not available without P2 |
+| A line under *Not assessed* says `access denied — …` | Missing consent, or a role that is PIM-eligible but not active | The line names the scope. Activate the role (menu 1) and press `D`. If the scope was never consented, an admin must consent |
+| A line under *Not assessed* says `time budget` | The collection ran out of time before that section | Raise `dashboardBudgetSeconds`, set `includeReviews` to `false`, or use `-NoDashboard` and press `D` when you want the counters |
+| Risky users under *Not assessed*, `not licensed — …` | The tenant has no Entra ID P2 | Expected. Identity Protection data is not available without P2 |
+| The role countdown does not tick | Not an interactive VT terminal, the role lines scrolled off screen, or the lines wrapped in a narrow window | Widen the terminal and press `D`. Headless runs never tick |
 | Az asks for a subscription on every Azure PIM login | Az's tenant and subscription picker | Set `azureSubscriptionId` for the tenant in `config.json` |
 | `InvalidAuthenticationTokenTenant` from Azure | Azure PIM probed a subscription in another tenant | Sign in to that tenant (`gate -ForceLogin -TenantId <other>`). Azure roles are only read in the signed-in tenant |
 | 403 although the scope is consented | Effective permission is scope ∩ active role | Activate the role, then retry |

@@ -67,6 +67,29 @@ Describe 'New-GateDashboardSection — konvolutten' {
             $t.Value.Deadline.UtcDateTime.Day | Should -Be 24
         }
     }
+    It 'ActiveRoles normaliseres til Role/EndDateTime/Scope per element; principal-id og UPN faller bort; tom liste, aldri $null' {
+        InModuleScope EntraGate {
+            $s = New-GateDashboardSection -Name Pim -Status Ok -Value @{ Eligible = 2; Active = 2; ActiveRoles = @(
+                @{ Role = ' Global Administrator '; EndDateTime = '2026-10-21T12:47:00Z'; Scope = ''; PrincipalId = 'oid'; Upn = 'u@x' }
+                [pscustomobject]@{ role = 'Global Reader'; endDateTime = $null; scope = '/administrativeUnits/au-1' }
+            ) }
+            $r = @($s.Value.ActiveRoles)
+            $r.Count | Should -Be 2
+            @($r[0].PSObject.Properties.Name) | Should -Be @('Role', 'EndDateTime', 'Scope')
+            $r[0].Role  | Should -Be 'Global Administrator'
+            $r[0].Scope | Should -Be '/'
+            $r[0].EndDateTime | Should -BeOfType ([datetimeoffset])
+            $r[1].Role  | Should -Be 'Global Reader'
+            $null -eq $r[1].EndDateTime | Should -BeTrue
+            $r[1].Scope | Should -Be '/administrativeUnits/au-1'
+            $one = New-GateDashboardSection -Name Pim -Status Ok -Value @{ Eligible = 1; Active = 1; ActiveRoles = @(@{ Role = 'X'; EndDateTime = $null; Scope = '/' }) }
+            @($one.Value.ActiveRoles).Count | Should -Be 1
+            $one.Value.ActiveRoles -is [array] | Should -BeTrue
+            $none = New-GateDashboardSection -Name Pim -Status Ok -Value @{ Eligible = 0; Active = 0 }
+            $null -ne $none.Value.ActiveRoles | Should -BeTrue
+            @($none.Value.ActiveRoles).Count | Should -Be 0
+        }
+    }
     It 'Avviser ukjent status og ukjent seksjon' {
         InModuleScope EntraGate {
             { New-GateDashboardSection -Name Risk -Status Partial } | Should -Throw
@@ -264,56 +287,77 @@ Describe 'Get-GateDashboard — rekkefølge, budsjett og delmengder' {
     }
 }
 
-Describe 'Get-GateDashboardPimCounts — aktive roller og nærmeste utløp' {
+Describe 'Get-GateDashboardPimCounts — alle aktive roller med utløp; navn fra ett roleDefinitions-kall per sesjon' {
     BeforeEach {
         InModuleScope EntraGate {
+            $script:GateSession.RoleNames = $null
             $script:end47  = [datetimeoffset]::Now.AddMinutes(47)
             $script:end120 = [datetimeoffset]::Now.AddMinutes(120)
             $script:active = @(
-                [pscustomobject]@{ id = 'a1'; roleDefinitionId = 'guid-permanent'; endDateTime = $null }
-                [pscustomobject]@{ id = 'a2'; roleDefinitionId = 'guid-ga';        endDateTime = $script:end47.ToString('o') }
-                [pscustomobject]@{ id = 'a3'; roleDefinitionId = 'guid-other';     endDateTime = $script:end120.ToString('o') }
+                [pscustomobject]@{ id = 'a1'; roleDefinitionId = 'guid-permanent-1234'; directoryScopeId = '/';                         endDateTime = $null }
+                [pscustomobject]@{ id = 'a2'; roleDefinitionId = 'guid-ga';             directoryScopeId = '/';                         endDateTime = $script:end47.ToString('o') }
+                [pscustomobject]@{ id = 'a3'; roleDefinitionId = 'guid-other';          directoryScopeId = '/administrativeUnits/au-1'; endDateTime = $script:end120.ToString('o') }
             )
             Mock Invoke-GateGraphGet {
                 if ($Uri -match 'roleEligibilityScheduleInstances') { return @([pscustomobject]@{ id = 'e1' }, [pscustomobject]@{ id = 'e2' }, [pscustomobject]@{ id = 'e3' }) }
                 if ($Uri -match 'roleAssignmentScheduleInstances')  { return $script:active }
-                if ($Uri -match 'roleDefinitions/guid-ga')          { return [pscustomobject]@{ id = 'guid-ga'; displayName = 'Global Administrator' } }
+                if ($Uri -match 'roleDefinitions\?')                { return @([pscustomobject]@{ id = 'guid-ga'; displayName = 'Global Administrator' }, [pscustomobject]@{ id = 'guid-other'; displayName = 'Security Reader' }) }
                 throw "unexpected uri $Uri"
             }
         }
     }
+    AfterAll { InModuleScope EntraGate { $script:GateSession.RoleNames = $null } }
 
-    It 'Teller eligible og active, finner rollen som utløper først, og slår opp navnet med ett ekstra kall' {
+    It 'Returnerer hver aktive rolle med navn, utløp og scope — sortert: først utløp først, permanente sist' {
         InModuleScope EntraGate {
             $c = Get-GateDashboardPimCounts -PrincipalId 'me'
-            $c.Eligible    | Should -Be 3
-            $c.Active      | Should -Be 3
+            $c.Eligible | Should -Be 3
+            $c.Active   | Should -Be 3
+            @($c.ActiveRoles).Count | Should -Be 3
+            @($c.ActiveRoles | ForEach-Object Role) | Should -Be @('Global Administrator', 'Security Reader', 'guid-per')
+            [math]::Abs(($c.ActiveRoles[0].EndDateTime - $script:end47).TotalSeconds) | Should -BeLessThan 1
+            $c.ActiveRoles[0].Scope | Should -Be '/'
+            $c.ActiveRoles[1].Scope | Should -Be '/administrativeUnits/au-1'
+            $null -eq $c.ActiveRoles[2].EndDateTime | Should -BeTrue
             $c.SoonestRole | Should -Be 'Global Administrator'
             [math]::Abs(($c.SoonestEnd - $script:end47).TotalSeconds) | Should -BeLessThan 1
-            Should -Invoke Invoke-GateGraphGet -Exactly -Times 1 -ParameterFilter { $Uri -match 'roleDefinitions/' }
+            Should -Invoke Invoke-GateGraphGet -Exactly -Times 1 -ParameterFilter { $Uri -match 'roleDefinitions\?' }
+            Should -Invoke Invoke-GateGraphGet -Exactly -Times 0 -ParameterFilter { $Uri -match 'roleDefinitions/' }   # aldri ett kall per rolle
             Should -Invoke Invoke-GateGraphGet -Exactly -Times 1 -ParameterFilter { $Uri -match 'roleAssignmentScheduleInstances' -and $Uri -match 'endDateTime' -and $Uri -match 'roleDefinitionId' }
         }
     }
-    It 'Uten aktive roller slås ingen navn opp' {
+    It 'Navnekartet hentes én gang per sesjon og gjenbrukes av neste samling' {
+        InModuleScope EntraGate {
+            Get-GateDashboardPimCounts -PrincipalId 'me' | Out-Null
+            Get-GateDashboardPimCounts -PrincipalId 'me' | Out-Null
+            Should -Invoke Invoke-GateGraphGet -Exactly -Times 1 -ParameterFilter { $Uri -match 'roleDefinitions' }
+            $script:GateSession.RoleNames['guid-ga'] | Should -Be 'Global Administrator'
+        }
+    }
+    It 'Uten aktive roller slås ingen navn opp, og listen er tom — ikke $null' {
         InModuleScope EntraGate {
             $script:active = @()
             $c = Get-GateDashboardPimCounts -PrincipalId 'me'
             $c.Active | Should -Be 0
+            $null -ne $c.ActiveRoles | Should -BeTrue
+            @($c.ActiveRoles).Count | Should -Be 0
             $null -eq $c.SoonestEnd  | Should -BeTrue
             $null -eq $c.SoonestRole | Should -BeTrue
-            Should -Invoke Invoke-GateGraphGet -Exactly -Times 0 -ParameterFilter { $Uri -match 'roleDefinitions/' }
+            Should -Invoke Invoke-GateGraphGet -Exactly -Times 0 -ParameterFilter { $Uri -match 'roleDefinitions' }
         }
     }
-    It 'Bare permanente tildelinger: aktiv, men ingen "ends in"' {
+    It 'Bare permanente tildelinger: aktiv, med navn, men ingen nedtelling' {
         InModuleScope EntraGate {
-            $script:active = @([pscustomobject]@{ id = 'a1'; roleDefinitionId = 'guid-permanent'; endDateTime = $null })
+            $script:active = @([pscustomobject]@{ id = 'a1'; roleDefinitionId = 'guid-ga'; directoryScopeId = $null; endDateTime = $null })
             $c = Get-GateDashboardPimCounts -PrincipalId 'me'
             $c.Active | Should -Be 1
-            $null -eq $c.SoonestEnd | Should -BeTrue
-            Should -Invoke Invoke-GateGraphGet -Exactly -Times 0 -ParameterFilter { $Uri -match 'roleDefinitions/' }
+            @($c.ActiveRoles).Count  | Should -Be 1
+            $c.ActiveRoles[0].Role   | Should -Be 'Global Administrator'
+            $c.ActiveRoles[0].Scope  | Should -Be '/'
+            $null -eq $c.SoonestEnd  | Should -BeTrue
         }
     }
-    It 'Feiler navneoppslaget, vises rolle-id-en — seksjonen feiler ikke' {
+    It 'Feiler navneoppslaget, vises de første 8 tegnene av id-en; seksjonen feiler ikke, og neste samling prøver igjen' {
         InModuleScope EntraGate {
             Mock Invoke-GateGraphGet {
                 if ($Uri -match 'roleEligibilityScheduleInstances') { return @() }
@@ -322,15 +366,26 @@ Describe 'Get-GateDashboardPimCounts — aktive roller og nærmeste utløp' {
             }
             $c = Get-GateDashboardPimCounts -PrincipalId 'me'
             $c.SoonestRole | Should -Be 'guid-ga'
+            @($c.ActiveRoles | ForEach-Object Role) | Should -Be @('guid-ga', 'guid-oth', 'guid-per')
+            $null -eq $script:GateSession.RoleNames | Should -BeTrue
+            Get-GateDashboardPimCounts -PrincipalId 'me' | Out-Null
+            Should -Invoke Invoke-GateGraphGet -Exactly -Times 2 -ParameterFilter { $Uri -match 'roleDefinitions' }
         }
     }
-    It 'Get-GateDashboardSoonestEnd ignorerer uparserbare datoer' {
+    It 'Get-GateDashboardActiveRoles: uparserbar dato blir "ingen slutt", tom scope blir "/", tom id blir "unknown role"' {
         InModuleScope EntraGate {
-            $s = Get-GateDashboardSoonestEnd -Instances @(
-                [pscustomobject]@{ roleDefinitionId = 'bad';  endDateTime = 'not a date' }
-                [pscustomobject]@{ roleDefinitionId = 'good'; endDateTime = '2026-10-21T12:00:00Z' }
-            )
-            $s.RoleDefinitionId | Should -Be 'good'
+            $r = Get-GateDashboardActiveRoles -Instances @(
+                [pscustomobject]@{ roleDefinitionId = 'bad-date-role-id'; endDateTime = 'not a date' }
+                [pscustomobject]@{ roleDefinitionId = '';                 endDateTime = '2026-10-21T12:00:00Z' }
+            ) -Names @{}
+            @($r).Count | Should -Be 2
+            $r[0].Role  | Should -Be 'unknown role'          # den med utløp først
+            $r[0].Scope | Should -Be '/'
+            $r[1].Role  | Should -Be 'bad-date'
+            $null -eq $r[1].EndDateTime | Should -BeTrue
+            $none = Get-GateDashboardActiveRoles -Instances @() -Names @{}
+            $none -is [array] | Should -BeTrue
+            $none.Count | Should -Be 0
         }
     }
 }
@@ -364,15 +419,66 @@ Describe 'Get-GateDashboardReviewCounts — bundet av budsjettet midt i gjennomg
     }
 }
 
-Describe 'Format-GateTimeLeft' {
-    It 'Formaterer minutter, timer og dager' {
+Describe 'Format-GateCountdown — T-hh:mm:ss' {
+    It 'Hele sekunder rundet ned, timer uten tak på 24, permanent uten slutt, expired etter slutt' {
         InModuleScope EntraGate -Parameters @{ now = $script:Now } {
-            Format-GateTimeLeft -End $now.AddMinutes(47)  -Now $now | Should -Be '47 min'
-            Format-GateTimeLeft -End $now.AddMinutes(135) -Now $now | Should -Be '2 h 15 min'
-            Format-GateTimeLeft -End $now.AddHours(3)     -Now $now | Should -Be '3 h'
-            Format-GateTimeLeft -End $now.AddHours(76)    -Now $now | Should -Be '3 d 4 h'
-            Format-GateTimeLeft -End $now.AddSeconds(20)  -Now $now | Should -Be 'less than a minute'
-            Format-GateTimeLeft -End $now.AddSeconds(-20) -Now $now | Should -Be 'ended'
+            Format-GateCountdown -End $now.AddSeconds(6 * 3600 + 10 * 60 + 32) -Now $now | Should -Be 'T-06:10:32'
+            Format-GateCountdown -End $now.AddHours(30)                         -Now $now | Should -Be 'T-30:00:00'
+            Format-GateCountdown -End $now.AddHours(100).AddSeconds(5)          -Now $now | Should -Be 'T-100:00:05'
+            Format-GateCountdown -End $now.AddSeconds(59)                       -Now $now | Should -Be 'T-00:00:59'
+            Format-GateCountdown -End $now.AddMilliseconds(1500)                -Now $now | Should -Be 'T-00:00:01'
+            Format-GateCountdown -End $now.AddMilliseconds(900)                 -Now $now | Should -Be 'T-00:00:00 · expired'
+            Format-GateCountdown -End $null                                     -Now $now | Should -Be 'permanent'
+            Format-GateCountdown -End $now.AddSeconds(-1)                       -Now $now | Should -Be 'T-00:00:00 · expired'
+            Format-GateCountdown -End '2026-10-21T12:02:30Z'                    -Now $now | Should -Be 'T-00:00:30'
+        }
+    }
+}
+
+Describe 'Format-GateDashboardRoleLine og Sort-GateDashboardRoles — barnelinjene under PIM' {
+    It 'Nedtellingskolonnen er ti bred så navnene står på linje; permanent dempet, utløpt rødt' {
+        InModuleScope EntraGate -Parameters @{ now = $script:Now } {
+            $a = Format-GateDashboardRoleLine -Role ([pscustomobject]@{ Role = 'Authentication Administrator'; EndDateTime = $now.AddSeconds(6 * 3600 + 10 * 60 + 32); Scope = '/' }) -Now $now
+            $b = Format-GateDashboardRoleLine -Role ([pscustomobject]@{ Role = 'Global Reader';        EndDateTime = $null;               Scope = '/' }) -Now $now
+            $c = Format-GateDashboardRoleLine -Role ([pscustomobject]@{ Role = 'Global Administrator'; EndDateTime = $now.AddMinutes(-3); Scope = '/' }) -Now $now
+            ($a -replace "`e\[[0-9;]*m", '') | Should -Be '  T-06:10:32  Authentication Administrator'
+            ($b -replace "`e\[[0-9;]*m", '') | Should -Be '  permanent   Global Reader'
+            ($c -replace "`e\[[0-9;]*m", '') | Should -Be '  T-00:00:00 · expired  Global Administrator'
+            $b | Should -Match "`e\[38;5;240mpermanent"
+            $c | Should -Match "`e\[38;5;196mT-00:00:00"
+            $a | Should -Not -Match "`e\[38;5;(196|240)m"
+        }
+    }
+    It 'Scope utenfor "/" legges til dempet; en lang scope-id kuttes før navnet; linjen holder seg innen 98 synlige tegn' {
+        InModuleScope EntraGate -Parameters @{ now = $script:Now } {
+            $au = '/administrativeUnits/0b3e3a5f-1234-4321-9999-abcdefabcdef'
+            $l = Format-GateDashboardRoleLine -Role ([pscustomobject]@{ Role = 'Global Administrator'; EndDateTime = $now.AddMinutes(47); Scope = $au }) -Now $now
+            $p = $l -replace "`e\[[0-9;]*m", ''
+            $p | Should -Match '^  T-00:47:00  Global Administrator · scope: /administrativeUnits/'
+            $p | Should -Match '…$'
+            (Get-GateVisibleLength $l) | Should -BeLessOrEqual 98
+            $l2 = Format-GateDashboardRoleLine -Role ([pscustomobject]@{ Role = ('A' * 120); EndDateTime = $null; Scope = '/' }) -Now $now
+            (Get-GateVisibleLength $l2) | Should -BeLessOrEqual 98
+            ($l2 -replace "`e\[[0-9;]*m", '') | Should -Match 'A…$'
+            $l3 = Format-GateDashboardRoleLine -Role ([pscustomobject]@{ Role = 'Reader'; EndDateTime = $null; Scope = '/' }) -Now $now -MaxWidth 40
+            ($l3 -replace "`e\[[0-9;]*m", '') | Should -Be '  permanent   Reader'
+            $short = Format-GateDashboardRoleLine -Role ([pscustomobject]@{ Role = 'Reader'; EndDateTime = $null; Scope = '/administrativeUnits/au-1' }) -Now $now
+            ($short -replace "`e\[[0-9;]*m", '') | Should -Be '  permanent   Reader · scope: /administrativeUnits/au-1'
+        }
+    }
+    It 'Sort-GateDashboardRoles: først utløp først, permanente sist, navn som tiebreak' {
+        InModuleScope EntraGate -Parameters @{ now = $script:Now } {
+            $r = Sort-GateDashboardRoles -Roles @(
+                [pscustomobject]@{ Role = 'Zed';   EndDateTime = $null;              Scope = '/' }
+                [pscustomobject]@{ Role = 'Beta';  EndDateTime = $now.AddHours(2);   Scope = '/' }
+                [pscustomobject]@{ Role = 'Alpha'; EndDateTime = $null;              Scope = '/' }
+                [pscustomobject]@{ Role = 'Gamma'; EndDateTime = $now.AddMinutes(5); Scope = '/' }
+                [pscustomobject]@{ Role = 'Delta'; EndDateTime = $now.AddHours(2);   Scope = '/' }
+            )
+            @($r | ForEach-Object Role) | Should -Be @('Gamma', 'Beta', 'Delta', 'Alpha', 'Zed')
+            $empty = Sort-GateDashboardRoles -Roles @()            # tilordnet, ikke @()-pakket: funksjonen returnerer ",$array"
+            $empty -is [array] | Should -BeTrue
+            $empty.Count | Should -Be 0
         }
     }
 }
@@ -404,11 +510,29 @@ Describe 'Get-GateDashboardLines — gruppert etter alvorlighet, ærlig om det s
             $lines[1].Rank | Should -Be 1
         }
     }
-    It 'PIM-linjen med aktive roller viser antallet og når den første utløper' {
+    It 'PIM-linjen med aktive roller er en overskrift med én barnelinje per rolle — først utløp først, permanente sist' {
         InModuleScope EntraGate -Parameters @{ now = $script:Now } {
-            $pim = (Get-GateDashboardLines -State $script:st -Now $now | Where-Object Name -eq 'Pim').Text -replace "`e\[[0-9;]*m", ''
-            $pim | Should -Match '2 PIM roles active · Global Administrator ends in 47 min'
-            $pim | Should -Match '5 eligible'
+            $script:st.Sections.Pim = New-GateDashboardSection -Name Pim -Status Ok -CollectedAt $now -Value @{
+                Eligible = 5; Active = 3
+                ActiveRoles = @(
+                    @{ Role = 'Global Reader';        EndDateTime = $null;               Scope = '/' }
+                    @{ Role = 'Global Administrator'; EndDateTime = $now.AddMinutes(47); Scope = '/' }
+                    @{ Role = 'Security Reader';      EndDateTime = $now.AddHours(6);    Scope = '/' }
+                )
+            }
+            $all = @(Get-GateDashboardLines -State $script:st -Now $now)
+            $pim = $all | Where-Object Name -eq 'Pim'
+            ($pim.Text -replace "`e\[[0-9;]*m", '') | Should -Be '● 3 PIM roles active · 5 eligible'
+            $pim.Text | Should -Not -Match 'ends in'
+            $pim.Severity | Should -Be 'Healthy'
+            @($pim.Children | ForEach-Object Role) | Should -Be @('Global Administrator', 'Security Reader', 'Global Reader')
+            # Ingen andre linjer har barn — @($null) er en liste med ett element, ikke en tom liste.
+            foreach ($l in ($all | Where-Object Name -ne 'Pim')) { @($l.Children).Count | Should -Be 0 }
+            # Uten aktive roller: ingen barn, samme linje som før.
+            $script:st.Sections.Pim = New-GateDashboardSection -Name Pim -Status Ok -CollectedAt $now -Value @{ Eligible = 5; Active = 0 }
+            $none = Get-GateDashboardLines -State $script:st -Now $now | Where-Object Name -eq 'Pim'
+            ($none.Text -replace "`e\[[0-9;]*m", '') | Should -Match '^○ 5 PIM roles eligible \(none active\)$'
+            @($none.Children).Count | Should -Be 0
         }
     }
     It 'En seksjon som ikke er Ok havner under Not assessed med den faktiske årsaken — aldri som 0' {
@@ -474,6 +598,136 @@ Describe 'Get-GateDashboardLines — gruppert etter alvorlighet, ærlig om det s
             $out | Should -Contain '  Healthy'
             $out | Should -Contain '  Not assessed'
             ($out | Where-Object { $_ -match 'dashboardBudgetSeconds' }) | Should -Not -BeNullOrEmpty
+        }
+    }
+    It 'Show-GateDashboard skriver rollelinjene innrykket rett under PIM-linjen og noterer hvor de står, for nedtellingen' {
+        InModuleScope EntraGate -Parameters @{ now = $script:Now } {
+            $script:st.Sections.Pim = New-GateDashboardSection -Name Pim -Status Ok -CollectedAt $now -Value @{
+                Eligible = 5; Active = 2
+                ActiveRoles = @(
+                    @{ Role = 'Global Administrator'; EndDateTime = $now.AddMinutes(47); Scope = '/' }
+                    @{ Role = 'Global Reader';        EndDateTime = $null;               Scope = '/' }
+                )
+            }
+            $script:GateDashboardTick = $null
+            $out = @(Show-GateDashboard -State $script:st -Now $now 6>&1 | ForEach-Object { "$_" -replace "`e\[[0-9;]*m", '' })
+            $i = [array]::IndexOf($out, '  ● 2 PIM roles active · 5 eligible')
+            $i | Should -BeGreaterThan 0
+            $out[$i + 1] | Should -Be '    T-00:47:00  Global Administrator'
+            $out[$i + 2] | Should -Be '    permanent   Global Reader'
+            $script:GateDashboardTick | Should -Not -BeNullOrEmpty
+            @($script:GateDashboardTick.Roles).Count | Should -Be 2
+            $script:GateDashboardTick.Roles[0].Role  | Should -Be 'Global Administrator'
+            $script:GateDashboardTick.LinesAfterFirstRole | Should -Be ($out.Count - ($i + 1) - 1)
+            $script:GateDashboardTick.Width | Should -Be '    T-00:47:00  Global Administrator'.Length
+            # Uten aktive roller: ikke noe notat.
+            $script:st.Sections.Pim = New-GateDashboardSection -Name Pim -Status Ok -CollectedAt $now -Value @{ Eligible = 5; Active = 0 }
+            Show-GateDashboard -State $script:st -Now $now 6>&1 | Out-Null
+            $null -eq $script:GateDashboardTick | Should -BeTrue
+        }
+    }
+}
+
+Describe 'Nedtelling ved menyprompten — beslutning, tegnesekvens, venteløkke og prompt (ingen ekte konsoll)' {
+    BeforeAll {
+        $script:roles = @(
+            [pscustomobject]@{ Role = 'Global Administrator'; EndDateTime = $script:Now.AddMinutes(47); Scope = '/' }
+            [pscustomobject]@{ Role = 'Global Reader';        EndDateTime = $null;                      Scope = '/' }
+        )
+    }
+    AfterEach { InModuleScope EntraGate { $script:GateDashboardTick = $null } }
+
+    It 'Test-GateCountdownTick: ja bare når interaktiv, VT, minst én rolle med tid igjen, linjene i vinduet og ingen linje bryter' {
+        InModuleScope EntraGate -Parameters @{ now = $script:Now; roles = $script:roles } {
+            $ok = @{ Interactive = $true; VirtualTerminal = $true; Roles = $roles; LinesAbove = 24; Width = 120; Height = 50; LineWidth = 60; Now = $now }
+            $with = { param($Over) $h = $ok.Clone(); foreach ($k in $Over.Keys) { $h[$k] = $Over[$k] }; Test-GateCountdownTick @h }
+            Test-GateCountdownTick @ok               | Should -BeTrue
+            & $with @{ Interactive = $false }        | Should -BeFalse
+            & $with @{ VirtualTerminal = $false }    | Should -BeFalse
+            & $with @{ LinesAbove = 50 }             | Should -BeFalse   # rollelinjene er rullet ut av vinduet
+            & $with @{ LinesAbove = 0 }              | Should -BeFalse
+            & $with @{ Height = 0 }                  | Should -BeFalse   # ukjent vindusstørrelse
+            & $with @{ LineWidth = 120 }             | Should -BeFalse   # en linje ville brutt
+            & $with @{ Width = 0 }                   | Should -BeFalse
+            & $with @{ Roles = @([pscustomobject]@{ Role = 'X'; EndDateTime = $null; Scope = '/' }) }              | Should -BeFalse   # bare permanente
+            & $with @{ Roles = @([pscustomobject]@{ Role = 'X'; EndDateTime = $now.AddSeconds(-1); Scope = '/' }) } | Should -BeFalse   # alt utløpt
+            & $with @{ Roles = @() }                 | Should -BeFalse
+        }
+    }
+    It 'Get-GateCountdownRedraw: lagre markør, opp N rader, linje, slett til linjeslutt, gjenopprett — per rolle, radene regnet fra prompten' {
+        InModuleScope EntraGate -Parameters @{ now = $script:Now; roles = $script:roles } {
+            $s = Get-GateCountdownRedraw -Roles $roles -LinesAbove 24 -Now $now.AddSeconds(5)
+            $s | Should -Match "^`e7`e\[24A`r    T-00:46:55  Global Administrator`e\[K`e8"
+            $s | Should -Match "`e7`e\[23A`r    `e\[38;5;240mpermanent `e\[0m  Global Reader`e\[K`e8$"
+            (($s -split "`e8").Count - 1) | Should -Be 2
+            $one = Get-GateCountdownRedraw -Roles $roles -LinesAbove 1 -Now $now
+            $one | Should -Match "`e\[1A"
+            (($one -split "`e8").Count - 1) | Should -Be 1                        # rad 0 kan ikke nås og hoppes over
+            (Get-GateCountdownRedraw -Roles @() -LinesAbove 10 -Now $now) | Should -Be ''
+        }
+    }
+    It 'Wait-GateMenuKey: tegner om til en tast er tilgjengelig, og lar tasten ligge igjen til Read-Host' {
+        InModuleScope EntraGate {
+            $script:keys = [System.Collections.Queue]::new([object[]]@($false, $false, $true))
+            Mock Test-GateConsoleKeyAvailable { $script:keys.Dequeue() }
+            $script:raw = @()
+            Mock Write-GateConsoleRaw { $script:raw += $Text }
+            Mock Start-Sleep { }
+            $live = @([pscustomobject]@{ Role = 'Global Administrator'; EndDateTime = [datetimeoffset]::Now.AddMinutes(47); Scope = '/' })
+            Wait-GateMenuKey -Roles $live -LinesAbove 24
+            Should -Invoke Test-GateConsoleKeyAvailable -Exactly -Times 3
+            Should -Invoke Start-Sleep -Exactly -Times 2 -ParameterFilter { $Milliseconds -eq 250 }
+            $script:raw.Count | Should -BeGreaterOrEqual 1
+            $script:raw[0]    | Should -Match "`e\[24A`r    T-00:4[67]:\d\d  Global Administrator"
+        }
+    }
+    It 'Wait-GateMenuKey: når ingen rolle har tid igjen, tegnes "expired" én gang og løkka slutter uten å vente på tast' {
+        InModuleScope EntraGate {
+            Mock Test-GateConsoleKeyAvailable { $false }
+            $script:raw = @()
+            Mock Write-GateConsoleRaw { $script:raw += $Text }
+            Mock Start-Sleep { }
+            $gone = @([pscustomobject]@{ Role = 'Global Administrator'; EndDateTime = [datetimeoffset]::Now.AddMinutes(-5); Scope = '/' })
+            Wait-GateMenuKey -Roles $gone -LinesAbove 20
+            $script:raw.Count | Should -Be 1
+            $script:raw[0]    | Should -Match 'T-00:00:00 · expired'
+            Should -Invoke Start-Sleep -Exactly -Times 0
+        }
+    }
+    It 'Wait-GateMenuKey: en konsoll som kaster (omdirigert stdin) stopper tikkingen stille' {
+        InModuleScope EntraGate {
+            Mock Test-GateConsoleKeyAvailable { throw [System.InvalidOperationException]::new('Cannot see if a key has been pressed when input is redirected') }
+            Mock Write-GateConsoleRaw { throw 'must not be reached' }
+            $live = @([pscustomobject]@{ Role = 'X'; EndDateTime = [datetimeoffset]::Now.AddMinutes(5); Scope = '/' })
+            { Wait-GateMenuKey -Roles $live -LinesAbove 10 } | Should -Not -Throw
+            Should -Invoke Write-GateConsoleRaw -Exactly -Times 0
+        }
+    }
+    It 'Read-GateMenuChoice: skriver prompten selv, tikker bare når beslutningen sier ja, og leser svaret med Read-Host' {
+        InModuleScope EntraGate {
+            Mock Write-Host { }
+            Mock Read-Host { '7' }
+            Mock Test-GateInteractiveHost { $true }
+            Mock Test-GateConsoleVirtualTerminal { $true }
+            Mock Get-GateConsoleSize { @{ Width = 120; Height = 50 } }
+            Mock Wait-GateMenuKey { }
+            $script:GateDashboardTick = @{
+                Roles = @([pscustomobject]@{ Role = 'GA'; EndDateTime = [datetimeoffset]::Now.AddMinutes(30); Scope = '/' })
+                LinesAfterFirstRole = 8; Width = 40
+            }
+            (Read-GateMenuChoice -Prompt '  Select' -LinesBelowDashboard 15 -Tick) | Should -Be '7'
+            Should -Invoke Wait-GateMenuKey -Exactly -Times 1 -ParameterFilter { $LinesAbove -eq 24 }
+            Should -Invoke Write-Host -Exactly -Times 1 -ParameterFilter { $Object -eq '  Select: ' -and $NoNewline }
+            # Uten -Tick, headless, eller uten notat: ingen tikking — men samme prompt og samme Read-Host.
+            Read-GateMenuChoice -Prompt '  Select' -LinesBelowDashboard 15 | Out-Null
+            Mock Test-GateInteractiveHost { $false }
+            Read-GateMenuChoice -Prompt '  Select' -LinesBelowDashboard 15 -Tick | Out-Null
+            Mock Test-GateInteractiveHost { $true }
+            $script:GateDashboardTick = $null
+            Read-GateMenuChoice -Prompt '  Select' -LinesBelowDashboard 15 -Tick | Out-Null
+            Should -Invoke Wait-GateMenuKey -Exactly -Times 1
+            Should -Invoke Read-Host -Exactly -Times 4
+            Should -Invoke Write-Host -Exactly -Times 4 -ParameterFilter { $Object -eq '  Select: ' }
         }
     }
 }
@@ -628,6 +882,41 @@ Describe 'Snapshot — ~/.entragate/dashboard/<tenant>.json, best-effort' {
             $back.Sections.Pim.Status  | Should -Be 'Skipped'
             $back.Sections.Risk.Status | Should -Be 'Ok'
             $back.Sections.Risk.Value.Total | Should -Be 1
+        }
+    }
+    It 'Aktive roller overlever rundturen: navn, utløp og scope — og bare det; et eldre snapshot uten listen leses som tom liste' {
+        InModuleScope EntraGate -Parameters @{ tid = $script:Tid; dir = $script:dir; now = $script:Now } {
+            $st = New-GateDashboardState -TenantId $tid; $st.CollectedAt = $now
+            $st.Sections.Pim = New-GateDashboardSection -Name Pim -Status Ok -CollectedAt $now -Value @{
+                Eligible = 5; Active = 2
+                ActiveRoles = @(
+                    @{ Role = 'Global Administrator'; EndDateTime = $now.AddMinutes(47); Scope = '/'; PrincipalId = 'SECRET-OID'; Upn = 'x@contoso.com' }
+                    @{ Role = 'Global Reader';        EndDateTime = $null;               Scope = '/administrativeUnits/au-1' }
+                )
+            }
+            Save-GateDashboardSnapshot -State $st -Directory $dir | Should -BeTrue
+            $raw = Get-Content -LiteralPath (Join-Path $dir "$tid.json") -Raw
+            $raw | Should -Not -Match 'SECRET-OID|contoso'     # -Match er case-insensitiv: bare 'SECRET' treffer seksjonsnavnet "secrets"
+            $raw | Should -Not -Match '(?i)upn|principal'
+            $doc = $raw | ConvertFrom-Json
+            @($doc.sections.pim.value.activeRoles).Count | Should -Be 2
+            @($doc.sections.pim.value.activeRoles[0].PSObject.Properties.Name) | Should -Be @('role', 'endDateTime', 'scope')
+            $back = Import-GateDashboardSnapshot -TenantId $tid -Directory $dir
+            $r = @($back.Sections.Pim.Value.ActiveRoles)
+            $r.Count    | Should -Be 2
+            $r[0].Role  | Should -Be 'Global Administrator'
+            ($r[0].EndDateTime - $now.AddMinutes(47)).TotalSeconds | Should -Be 0
+            $r[1].Role  | Should -Be 'Global Reader'
+            $null -eq $r[1].EndDateTime | Should -BeTrue
+            $r[1].Scope | Should -Be '/administrativeUnits/au-1'
+
+            $st0 = New-GateDashboardState -TenantId $tid; $st0.CollectedAt = $now
+            $st0.Sections.Pim = New-GateDashboardSection -Name Pim -Status Ok -CollectedAt $now -Value @{ Eligible = 1; Active = 1 }
+            $d0 = ConvertTo-GateDashboardSnapshot -State $st0
+            $d0.sections.pim.value.Remove('activeRoles')
+            $b0 = ConvertFrom-GateDashboardSnapshot -Document ($d0 | ConvertTo-Json -Depth 6 | ConvertFrom-Json) -TenantId $tid
+            $null -ne $b0.Sections.Pim.Value.ActiveRoles | Should -BeTrue
+            @($b0.Sections.Pim.Value.ActiveRoles).Count  | Should -Be 0
         }
     }
     It 'Kan ikke skrive: $false og én advarsel, aldri en feil; uten tidspunkt eller GUID skrives ingenting' {

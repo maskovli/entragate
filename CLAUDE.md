@@ -19,7 +19,8 @@ Private/Profiles.ps1    # Saved tenant profiles (~/.entragate/profiles.json): st
 Private/Dashboard.ps1   # Get-GateDashboard — bounded, progress-reporting counter collection; every section is a
                         #   status envelope (Ok/Denied/NotLicensed/Budget/Throttled/Error/Skipped; Value $null unless Ok)
 Private/DashboardSnapshot.ps1  # Last dashboard per tenant (~/.entragate/dashboard/<guid>.json, ENTRAGATE_DASHBOARD) + deltas
-Private/DashboardView.ps1      # Severity-grouped rendering (Show-GateDashboard) and the [D] refresh orchestration
+Private/DashboardView.ps1      # Severity-grouped rendering (Show-GateDashboard), the [D] refresh orchestration, and the
+                               #   live T-minus countdown of active PIM roles at the menu prompt (console seam + Wait-GateMenuKey)
 Private/UI.ps1          # Shared UI: Show-GateBanner, Write-Cyber, Select-GateItems
 Private/Duration.ps1    # ConvertTo-IsoDuration, Get-MinFromIso
 Public/Start-EntraGate.ps1      # Main entry: dashboard + menu loop

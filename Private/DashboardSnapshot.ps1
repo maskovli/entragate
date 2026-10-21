@@ -45,6 +45,19 @@ function ConvertTo-GateDashboardTimestamp {
   return $t.ToUniversalTime().ToString('o')
 }
 
+function ConvertTo-GateDashboardRoleDocument {
+  <# .SYNOPSIS  Active roles → JSON-ready { role; endDateTime; scope } entries, nothing more. Pure. #>
+  param($Roles)
+  foreach ($r in @($Roles)) {
+    if ($null -eq $r) { continue }
+    [ordered]@{
+      role        = "$($r.Role)"
+      endDateTime = ConvertTo-GateDashboardTimestamp $r.EndDateTime
+      scope       = "$($r.Scope)"
+    }
+  }
+}
+
 function ConvertTo-GateDashboardSnapshot {
   <#
   .SYNOPSIS  State object → JSON-ready ordered document. Pure.
@@ -62,8 +75,13 @@ function ConvertTo-GateDashboardSnapshot {
       $value  = [ordered]@{}
       $schema = $script:GateDashboardValueSchema[$name]
       foreach ($key in $schema.Keys) {
-        $v = $s.Value.$key
-        $value[(ConvertTo-GateCamelCase $key)] = ($schema[$key] -eq 'date') ? (ConvertTo-GateDashboardTimestamp $v) : $v
+        $v     = $s.Value.$key
+        $camel = ConvertTo-GateCamelCase $key
+        switch ($schema[$key]) {
+          'date'  { $value[$camel] = ConvertTo-GateDashboardTimestamp $v }
+          'roles' { $value[$camel] = @(ConvertTo-GateDashboardRoleDocument -Roles $v) }   # @() keeps an empty list as []
+          default { $value[$camel] = $v }
+        }
       }
     }
     $sections[(ConvertTo-GateCamelCase $name)] = [ordered]@{

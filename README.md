@@ -27,6 +27,7 @@ expiring app credentials, break-glass gaps, users at risk), then a menu into eac
 
 | Module | Menu | Status | Description |
 |--------|------|--------|-------------|
+| **Dashboard** | start, D | ✅ Ready | Counters grouped by severity with the real reason for anything not assessed, a per-tenant snapshot with deltas, and every active PIM role with a live `T-hh:mm:ss` countdown |
 | **PIM Activation** | 1 | ✅ Ready | Activate/deactivate Directory roles, PIM for Groups, Azure Resources. Duration, justification and ticket prompts follow the role's PIM policy |
 | **Access Reviews** | 2 | ✅ Ready | List the decisions waiting on you; approve or deny individually or in bulk, with justification and read-back verification |
 | **Break-Glass Accounts** | 3 | ✅ Ready | Health-check emergency access accounts (permanent GA, never-expire, passkey, CA exclusion, last sign-in) and guarded provisioning |
@@ -214,9 +215,13 @@ Start-EntraGate                    # interactive dashboard
 Start-EntraGate -TenantId "abc"    # specify tenant
 ```
 
-The dashboard distinguishes "zero" from "could not read": a counter that is unavailable
-(missing scope, missing licence, inactive role, or the time budget) renders as `n/a`,
-never as a clean zero.
+The dashboard opens with a headline such as `2 need attention · 2 healthy · 2 not assessed ·
+as of 11:41` and groups the counters by severity. A section that could not be read is listed
+under *Not assessed* with the real reason (`access denied — …` naming the scope,
+`not licensed — …`, or `time budget`), never as a clean zero. The previous run's dashboard
+renders instantly from a per-tenant snapshot and is replaced by fresh counters with the change
+since last time; `D` refreshes on demand. Every active PIM role is listed with a `T-hh:mm:ss`
+countdown that ticks while the menu waits for input.
 
 ### PIM Activation (direct)
 
