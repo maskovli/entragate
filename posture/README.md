@@ -145,7 +145,7 @@ One file per collector, plus a merged `posture.json` written by the orchestrator
 
 - **`findings[]` carries exactly six narrative fields** — `why`, `riskIfLeft`, `how`,
   `validation`, `rollback`, `breakGlassNote` — matching
-  [`../docs/spirhed-identity-posture-runbook-2026-06-08.md`](../docs/spirhed-identity-posture-runbook-2026-06-08.md)
+  the house posture runbook format (an internal document under `docs/internal/`, not published)
   item-for-item, with `severity` mapping 1:1 to that document's severity markers. So
   `report.md` is a *rendering*, and a later Word/PowerPoint deliverable is another
   rendering of the same JSON — a formatter, never an author.

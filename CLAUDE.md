@@ -27,7 +27,8 @@ tools/Start-EntraGateSession.ps1 # Launch a session in a dedicated terminal wind
 _standalone/            # Operational scripts (+ README.md) — Entra governance/oversight & MCP enablement; migration reference
 workbooks/              # Azure Monitor workbooks. pim-activation-monitor/: generator (Build-*.ps1) -> gallery JSON + ARM;
                         #   Test-*.ps1 verifies all KQL offline (Kusto.Language) and live. Edit the generator, never the JSON
-docs/                   # Runbooks: entra-mcp-enterprise-setup.md (setup/ops), entra-mcp-playbook.md (oversight prompts)
+docs/                   # operator-guide.md (SOP), permissions.md (scopes, roles, writes), entra-mcp-*.md (MCP runbooks);
+                        #   docs/internal/ is git-ignored and holds tenant-specific documents — never publish them
 Tests/                  # Pester tests
 ```
 

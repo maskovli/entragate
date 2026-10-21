@@ -7,6 +7,7 @@
 ![PowerShell](https://img.shields.io/badge/PowerShell-7.2+-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
+[![CI](https://github.com/maskovli/entragate/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/maskovli/entragate/actions/workflows/ci.yml)
 
 <!-- TODO: Add terminal screenshot here -->
 <!-- ![EntraGate Dashboard](docs/screenshot-dashboard.png) -->
@@ -18,22 +19,42 @@
 EntraGate is a terminal-based dashboard for Microsoft Entra Identity Governance.
 It consolidates daily identity admin tasks into a single, fast, keyboard-driven interface.
 
-Think of it as **InTUI, but for Entra ID** — PIM activation, Access Reviews, guest lifecycle, and more.
+Think of it as **InTUI, but for Entra ID** — PIM activation, Access Reviews, break-glass health,
+guest lifecycle, and more. Startup shows a dashboard of what needs attention (pending reviews,
+expiring app credentials, break-glass gaps, users at risk), then a menu into each module.
 
 ## Features
 
-| Module | Status | Description |
-|--------|--------|-------------|
-| **PIM Activation** | ✅ Ready | Activate/deactivate Directory roles, PIM for Groups, Azure Resources |
-| **Access Reviews** | 🚧 In progress | Module is a stub; full logic lives in `_standalone/Invoke-EntraAccessReview.ps1` |
-| **Copy User** | ✅ Ready | Clone an Entra user — attributes, manager, group memberships, licenses |
-| **New User (onboard)** | ✅ Ready | Provision a real new hire — identity-first, optional template colleague for structure/groups/licenses |
-| **Break-Glass Accounts** | ✅ Ready | Health-check emergency access accounts (permanent GA, never-expire, passkey, CA exclusion) + guarded provisioning |
-| Conditional Access | 🔜 Planned | View/compare CA policies |
-| Guest Lifecycle | 🔜 Planned | Audit & cleanup external users |
-| Risky Users | 🔜 Planned | Review risky sign-ins & users |
-| App Registrations | 🔜 Planned | Find expiring secrets & certificates |
-| License Overview | 🔜 Planned | SKU usage & availability |
+| Module | Menu | Status | Description |
+|--------|------|--------|-------------|
+| **PIM Activation** | 1 | ✅ Ready | Activate/deactivate Directory roles, PIM for Groups, Azure Resources. Duration, justification and ticket prompts follow the role's PIM policy |
+| **Access Reviews** | 2 | ✅ Ready | List the decisions waiting on you; approve or deny individually or in bulk, with justification and read-back verification |
+| **Break-Glass Accounts** | 3 | ✅ Ready | Health-check emergency access accounts (permanent GA, never-expire, passkey, CA exclusion, last sign-in) and guarded provisioning |
+| **User Provisioning** | 4 | ✅ Ready | `New-GateUser` onboards a real new hire (identity-first, optional template colleague); `Copy-GateUser` clones a user into a prefixed shadow account |
+| **Conditional Access** | 5 | ✅ Ready | Read-only policy overview with user scope, policy detail, and the enabled policies missing the break-glass exclusion |
+| **Guest Lifecycle** | 6 | ✅ Ready | Classify guests as Active / Pending / Never signed in / Stale / Disabled; disable stale guests (reversible, never deletes) |
+| **Risky Users** | 7 | ✅ Ready | Read-only Identity Protection view: users at risk and recent detections (needs Entra ID P2) |
+| **App credential expiry** | 8 | ✅ Ready | Expired and soon-to-expire client secrets and certificates across all app registrations |
+| **License Overview** | 8 | ✅ Ready | Subscribed SKUs: purchased, consumed and available seats, flagging exhausted and low SKUs |
+| **Tenant profiles** | T | ✅ Ready | Remembers the tenants you sign in to; startup picker, `-Tenant <name>`, change tenant in-session |
+| **Update-EntraGate** | – | ✅ Ready | Updates the module by whichever mechanism installed it (git, PSGallery, copy) |
+
+Sibling subsystems in this repository, documented in their own READMEs: `posture/` (EntraPosture,
+a read-only identity posture toolkit), `workbooks/` (Azure Monitor workbooks),
+`_standalone/` (single-file operational scripts), and `pulse/` (Project Ridge, a live
+Identity/Endpoint/XDR dashboard that EntraGate feeds).
+
+## Documentation
+
+| Document | Read it when |
+|---|---|
+| [`docs/operator-guide.md`](docs/operator-guide.md) | You are going to run EntraGate against a tenant: setup, pre-flight at a new tenant, one procedure per menu item, scripted use, troubleshooting |
+| [`docs/permissions.md`](docs/permissions.md) | You or the tenant's security team need to know what EntraGate asks consent for, which role each operation needs, and exactly what it writes |
+| [`CHANGELOG.md`](CHANGELOG.md) | What changed. The startup header shows the latest entries as *What's new* |
+| [`posture/README.md`](posture/README.md) | The read-only posture toolkit and its output contract |
+| [`_standalone/README.md`](_standalone/README.md) | The standalone scripts, their scopes and the module families they need |
+| [`workbooks/pim-activation-monitor/README.md`](workbooks/pim-activation-monitor/README.md) | The PIM Activation Monitor workbook |
+| [`docs/entra-mcp-enterprise-setup.md`](docs/entra-mcp-enterprise-setup.md), [`docs/entra-mcp-playbook.md`](docs/entra-mcp-playbook.md) | Microsoft's read-only Entra MCP server: setup and oversight prompts |
 
 ## Quick Start
 
@@ -53,6 +74,10 @@ entragate     # or the short alias: gate
 `Install-EntraGate.ps1` symlinks by default, so the installed module always tracks the
 working tree. Use `-Copy` for a snapshot install, and `-Uninstall` to remove it.
 
+Before the first sign-in at a tenant you do not own, read [`docs/permissions.md`](docs/permissions.md):
+the first sign-in asks for 26 delegated Graph scopes in one consent, recorded on the
+*Microsoft Graph Command Line Tools* enterprise application in that tenant.
+
 ### Updating
 
 Run `Update-EntraGate`. Note that plain `Update-Module` only understands PSGallery
@@ -66,7 +91,8 @@ resolves how the module is actually installed and does the right thing:
 - **PSGallery** (when published): defers to `Update-Module`.
 - **Copied snapshot** (`-Copy` install): points you to re-run the installer from a fresh clone.
 
-After an update, start a new pwsh or run `Import-Module EntraGate -Force`.
+After an update, start a new pwsh or run `Import-Module EntraGate -Force`. Inside a running
+session, menu 9 `[R]` reloads the module from disk and restarts the TUI.
 
 Startup reuses the cached sign-in silently, so a relaunch takes a couple of seconds. Once
 you have saved tenant profiles, an interactive launch without `-Tenant` first asks which
@@ -82,6 +108,7 @@ entragate -Tenant Contoso                    # a saved profile, by name (its dom
 entragate -TenantId contoso.onmicrosoft.com  # target a specific tenant (domain or GUID)
 entragate -ForceLogin                        # force re-authentication / switch identity
 entragate -NoDashboard                       # straight to the menu, skip counters (~1.5s)
+entragate -DashboardBudgetSeconds 60         # allow the counters more time at a slow tenant
 ```
 
 ## Prerequisites
@@ -109,7 +136,7 @@ conventions that differ per tenant live in `~/.entragate/config.json` (optional)
 {
   "default": { "dashboardBudgetSeconds": 25 },
   "tenants": {
-    "df55caf0-d133-463b-8185-15182f501a6d": {
+    "00000000-0000-0000-0000-000000000000": {
       "name": "Contoso",
       "breakGlassExclusionGroup": "CA90-Exclude-BreakGlass",
       "breakGlassPrefix": "brkglss"
@@ -130,8 +157,13 @@ different path. A malformed file is reported once and ignored, never fatal.
 | `breakGlassCount` | `2` | Accounts to ensure when provisioning |
 | `dashboardBudgetSeconds` | `25` | Upper bound on dashboard collection |
 | `includeReviews` | `true` | Include the access-review scan on the dashboard |
+| `secretExpiryWindowDays` | `30` | Days ahead an app credential counts as expiring (dashboard and `Invoke-GateExpiringSecrets`) |
+| `guestStaleDays` | `90` | Days without a sign-in before a guest counts as stale (`Invoke-GateGuestLifecycle`) |
 | `azureSubscriptionId` | *unset* | Subscription passed to `Connect-AzAccount`, which skips Az's tenant/subscription picker. Unset means Azure asks |
 | `name` | *unset* | How you refer to the tenant. Suggested as the profile name when EntraGate offers to save the tenant (see below) |
+
+The posture toolkit reads its own `posture*` keys from the same file; they are listed in
+[`posture/README.md`](posture/README.md).
 
 ### Tenant profiles
 
@@ -172,6 +204,9 @@ subscription Azure happens to return first — poor behaviour for a privileged t
 
 ## Usage
 
+Every command below can also be reached from the menu. All commands that write support
+`-WhatIf` and `-Confirm`, and ask before each change.
+
 ### Dashboard
 
 ```powershell
@@ -179,12 +214,20 @@ Start-EntraGate                    # interactive dashboard
 Start-EntraGate -TenantId "abc"    # specify tenant
 ```
 
+The dashboard distinguishes "zero" from "could not read": a counter that is unavailable
+(missing scope, missing licence, inactive role, or the time budget) renders as `n/a`,
+never as a clean zero.
+
 ### PIM Activation (direct)
 
 ```powershell
 Invoke-GatePim                                    # interactive
 Invoke-GatePim -PimAction ListActive              # show active roles
+Invoke-GatePim -PimAction ListEligible            # show eligible roles
 Invoke-GatePim -Target Directory -Duration 2h     # directory only
+Invoke-GatePim -PimAction Deactivate              # deactivate when done
+Invoke-GatePim -PimAction Activate -Target Directory -Roles 'User Administrator' `
+  -Duration 1h -Justification 'CHG0012345 onboarding batch' -TicketSystem ServiceNow -TicketNumber CHG0012345
 ```
 
 ### Access Reviews (direct)
@@ -193,6 +236,7 @@ Invoke-GatePim -Target Directory -Duration 2h     # directory only
 Invoke-GateAccessReview                           # interactive
 Invoke-GateAccessReview -ReviewAction ListPending  # just list
 Invoke-GateAccessReview -ReviewAction AutoApprove -Justification "Verified"
+Invoke-GateAccessReview -ReviewAction AutoDeny -Justification "Project closed" -Confirm:$false
 ```
 
 ### Break-glass accounts (direct)
@@ -200,7 +244,9 @@ Invoke-GateAccessReview -ReviewAction AutoApprove -Justification "Verified"
 ```powershell
 Invoke-GateBreakGlass                              # health report + interactive menu
 Invoke-GateBreakGlass -Action ListCaGaps           # CA policies missing the exclusion
+Invoke-GateBreakGlass -Action Provision -WhatIf    # show what provisioning would do
 Invoke-GateBreakGlass -Action Provision -IssueTap  # guarded create/repair (typed CREATE)
+Invoke-GateBreakGlass -Action IssueTap -TapLifetimeMinutes 30
 ```
 
 > Provisioning creates **permanent Global Administrators**. Register a phishing-resistant
@@ -226,33 +272,73 @@ Copy-GateUser -SourceUserUpn jane.doe@contoso.com -CopyGroupMemberships
 > own name, UPN, mobile). Use **Copy-GateUser** to clone someone into a `COPY_`
 > prefixed shadow account for testing or role separation.
 
+### Conditional Access, guests, risk, apps and licences (direct)
+
+```powershell
+Invoke-GateConditionalAccess                      # read-only: policies, [V] detail, [G] break-glass gaps
+Invoke-GateGuestLifecycle                         # classify guests; [D] disable stale guests
+Invoke-GateGuestLifecycle -StaleDays 120          # override the staleness threshold for this run
+Invoke-GateRiskyUsers                             # read-only; needs Entra ID P2
+Invoke-GateExpiringSecrets -WindowDays 60         # expired and expiring app credentials
+Invoke-GateLicenseOverview                        # subscribed SKUs and available seats
+```
+
+### Updating (direct)
+
+```powershell
+Update-EntraGate                                  # mode-aware update
+Update-EntraGate -Force                           # pull even with local uncommitted changes (fast-forward only)
+```
+
+## Permissions in brief
+
+EntraGate signs in interactively through the Microsoft Graph PowerShell SDK and requests 17
+read and 9 write delegated scopes in one consent. Effective access is the consented scope
+intersected with the signed-in user's **active** directory role, so a PIM-eligible role must be
+activated before the operation that needs it. EntraGate never writes Conditional Access
+policies, never remediates risky users, and never deletes users, guests or groups. The full
+scope list, the role per operation and the local files it writes are in
+[`docs/permissions.md`](docs/permissions.md).
+
 ## Architecture
 
 ```
 EntraGate/
 ├── EntraGate.psd1           # Module manifest
-├── EntraGate.psm1           # Module loader (dot-sources Private/ then Public/)
+├── EntraGate.psm1           # Module loader: resolves the Graph SDK version, imports only
+│                            #   Microsoft.Graph.Authentication, dot-sources Private/ then Public/
 ├── Private/
-│   ├── Auth.ps1             # Shared auth: Connect-GateGraph, Connect-GateAzure
+│   ├── Auth.ps1             # Shared auth: Connect-GateGraph, Connect-GateAzure, login plan, scopes
 │   ├── Config.ps1           # Tenant-aware settings (~/.entragate/config.json)
 │   ├── Profiles.ps1         # Saved tenant profiles (~/.entragate/profiles.json): picker, save prompt, change tenant
 │   ├── Dashboard.ps1        # Dashboard counters (bounded, progress-reporting)
-│   ├── UI.ps1               # Banners, Write-Cyber, Select-GateItems
+│   ├── Install.ps1          # Install-mode detection for Update-EntraGate (symlink / gallery / copy)
+│   ├── UI.ps1               # Header, Write-Cyber, Select-GateItems, required-input prompts
 │   ├── Duration.ps1         # ISO 8601 duration parsing
 │   └── UserProvisioning.ps1 # Shared: password gen, mailNickname, existence check
 ├── Public/
-│   ├── Start-EntraGate.ps1  # Dashboard entry point
-│   ├── Invoke-GatePim.ps1   # PIM activation module
-│   ├── Invoke-GateAccessReview.ps1  # Access Reviews module
-│   ├── Invoke-GateBreakGlass.ps1    # Break-glass health + provisioning
-│   ├── Copy-GateUser.ps1    # Clone an existing user (shadow/test)
-│   └── New-GateUser.ps1     # Onboard a new hire (identity-first)
-├── Tests/                   # Pester tests
+│   ├── Start-EntraGate.ps1            # Dashboard entry point and menu loop
+│   ├── Invoke-GatePim.ps1             # PIM activation module
+│   ├── Invoke-GateAccessReview.ps1    # Access Reviews module
+│   ├── Invoke-GateBreakGlass.ps1      # Break-glass health + provisioning
+│   ├── Invoke-GateConditionalAccess.ps1  # Read-only CA overview and break-glass gaps
+│   ├── Invoke-GateGuestLifecycle.ps1  # Guest classification and guarded disable
+│   ├── Invoke-GateRiskyUsers.ps1      # Read-only Identity Protection view
+│   ├── Invoke-GateExpiringSecrets.ps1 # App credential expiry
+│   ├── Invoke-GateLicenseOverview.ps1 # Subscribed SKUs
+│   ├── Copy-GateUser.ps1              # Clone an existing user (shadow/test)
+│   ├── New-GateUser.ps1               # Onboard a new hire (identity-first)
+│   └── Update-EntraGate.ps1           # Mode-aware module update
+├── Tests/                   # Pester tests (no test touches Graph)
 ├── tools/
 │   ├── Install-EntraGate.ps1      # Link/copy the module into the user module path
 │   └── Start-EntraGateSession.ps1 # Launch a session in a dedicated terminal window
+├── docs/                    # operator-guide.md, permissions.md, Entra MCP runbooks, hardening spec
+│   └── internal/            # Git-ignored: tenant-specific operational documents
+├── posture/                 # EntraPosture: read-only identity posture toolkit (own README)
 ├── workbooks/               # Azure Monitor workbooks (pim-activation-monitor: PIM activations by role tier, country, IP)
-└── _standalone/             # Original standalone scripts (reference)
+├── pulse/                   # Project Ridge: live Identity/Endpoint/XDR dashboard fed by a Graph collector (own README)
+└── _standalone/             # Standalone operational scripts and migration reference (own README)
 ```
 
 ## Session Management
@@ -291,6 +377,14 @@ matches the Graph identity — preventing cross-tenant credential leaks.
 ## Contributing
 
 Contributions welcome! Open an issue or pull request on [GitHub](https://github.com/maskovli/entragate).
+Run the test suite before opening a pull request; no test touches Microsoft Graph:
+
+```powershell
+Invoke-Pester ./Tests/ -Output Detailed
+```
+
+Keep the module tenant-agnostic: no customer names, GUIDs or domains in code or tests.
+Per-tenant values belong in `~/.entragate/config.json`.
 
 ## License
 

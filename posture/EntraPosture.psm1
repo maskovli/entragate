@@ -1135,7 +1135,7 @@ function Get-PostureOsSupportStatus {
 # ── Findings and rating ─────────────────────────────────────────────────────────
 
 # Severity vocabulary, most severe first. Maps 1:1 to the severity markers in
-# docs/spirhed-identity-posture-runbook-2026-06-08.md so report.md is a rendering of
+# the internal posture runbook (docs/internal/, not published) so report.md is a rendering of
 # these objects rather than a separate authoring step.
 $script:SeverityRank = [ordered]@{ critical = 0; high = 1; medium = 2; info = 3 }
 
