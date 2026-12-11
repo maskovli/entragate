@@ -4,22 +4,22 @@ BeforeAll {
     function Write-Cyber { param($Text, $Tag, $Color) }
     . "$PSScriptRoot/../Private/Auth.ps1"
 
-    $script:Guid    = 'df55caf0-d133-463b-8185-15182f501a6d'
-    $script:Account = 'shadm-65281@spirhed.onmicrosoft.com'
+    $script:Guid    = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
+    $script:Account = 'admin-00001@spirhed.onmicrosoft.com'
     # Connect-GateGraph resets these on entry; give it something to reset.
     $script:GateSession = @{}
 }
 
 Describe 'Test-GateGuid' {
     It 'Gjenkjenner en tenant-GUID' {
-        Test-GateGuid 'df55caf0-d133-463b-8185-15182f501a6d' | Should -BeTrue
-        Test-GateGuid 'DF55CAF0-D133-463B-8185-15182F501A6D' | Should -BeTrue
+        Test-GateGuid 'dddddddd-dddd-4ddd-8ddd-dddddddddddd' | Should -BeTrue
+        Test-GateGuid 'dddddddd-dddd-4ddd-8ddd-dddddddddddd' | Should -BeTrue
     }
     It 'Avviser domener og tomme verdier' {
         Test-GateGuid 'spirhed.onmicrosoft.com' | Should -BeFalse
         Test-GateGuid 'contoso.com'             | Should -BeFalse
         Test-GateGuid ''                        | Should -BeFalse
-        Test-GateGuid 'df55caf0-d133-463b-8185' | Should -BeFalse
+        Test-GateGuid 'dddddddd-dddd-4ddd-8ddd' | Should -BeFalse
     }
 }
 
@@ -57,7 +57,7 @@ Describe 'Test-GateTenantMatch' {
                 -ContextTenantId $script:Guid -Account $script:Account | Should -BeTrue
         }
         It 'Avviser et faktisk annet domene' {
-            Test-GateTenantMatch -Requested 'fredolsen.onmicrosoft.com' `
+            Test-GateTenantMatch -Requested 'northwindtraders.onmicrosoft.com' `
                 -ContextTenantId $script:Guid -Account $script:Account | Should -BeFalse
         }
         It 'Faller tilbake på verifiserte domener for egendefinerte domener' {
@@ -88,13 +88,13 @@ Describe 'Get-GateAuthRecord' {
 
     It 'Leser konto og tenant fra auth-record' {
         @{
-            username = 'shadm-65281@spirhed.onmicrosoft.com'
-            tenantId = 'df55caf0-d133-463b-8185-15182f501a6d'
+            username = 'admin-00001@spirhed.onmicrosoft.com'
+            tenantId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
         } | ConvertTo-Json | Set-Content -LiteralPath $script:tmp
 
         $rec = Get-GateAuthRecord -Path $script:tmp
-        $rec.Account  | Should -Be 'shadm-65281@spirhed.onmicrosoft.com'
-        $rec.TenantId | Should -Be 'df55caf0-d133-463b-8185-15182f501a6d'
+        $rec.Account  | Should -Be 'admin-00001@spirhed.onmicrosoft.com'
+        $rec.TenantId | Should -Be 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
     }
 
     # Auth-recorden er et SDK-internt format, så den behandles som et hint:
@@ -224,18 +224,18 @@ Describe 'Resolve-GateTenantId' {
 
     It 'Slipper en GUID rett gjennom, normalisert til små bokstaver, uten nettverkskall' {
         Mock Invoke-GateOidcDiscovery { throw 'should not be called' }
-        $r = Resolve-GateTenantId -Tenant 'DF55CAF0-D133-463B-8185-15182F501A6D'
+        $r = Resolve-GateTenantId -Tenant 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
         $r.Status   | Should -Be 'Resolved'
-        $r.TenantId | Should -Be 'df55caf0-d133-463b-8185-15182f501a6d'
+        $r.TenantId | Should -Be 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
         Should -Invoke Invoke-GateOidcDiscovery -Exactly -Times 0
     }
     It 'Løser et domene til tenant-GUID via issuer' {
         Mock Invoke-GateOidcDiscovery {
-            [pscustomobject]@{ StatusCode = 200; Body = [pscustomobject]@{ issuer = 'https://login.microsoftonline.com/5633285f-092f-4734-a031-449f0e1030ad/v2.0' } }
+            [pscustomobject]@{ StatusCode = 200; Body = [pscustomobject]@{ issuer = 'https://login.microsoftonline.com/11111111-1111-4111-8111-111111111111/v2.0' } }
         }
-        $r = Resolve-GateTenantId -Tenant 'fredolsen.onmicrosoft.com'
+        $r = Resolve-GateTenantId -Tenant 'northwindtraders.onmicrosoft.com'
         $r.Status   | Should -Be 'Resolved'
-        $r.TenantId | Should -Be '5633285f-092f-4734-a031-449f0e1030ad'
+        $r.TenantId | Should -Be '11111111-1111-4111-8111-111111111111'
     }
     It 'Rapporterer NotFound på AADSTS90002 (feilstavet tenant) i stedet for å kaste' {
         Mock Invoke-GateOidcDiscovery {
@@ -266,9 +266,9 @@ Describe 'Get-GateLoginPlan' {
     BeforeAll {
         $script:Rec = [pscustomobject]@{
             Account  = 't0a-admin@customer-a.onmicrosoft.com'
-            TenantId = 'e137ca5e-2e41-4e9b-a59b-b3360f6c571b'
+            TenantId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
         }
-        $script:OtherGuid = '5633285f-092f-4734-a031-449f0e1030ad'
+        $script:OtherGuid = '11111111-1111-4111-8111-111111111111'
     }
 
     Context 'Uten cached konto' {
@@ -366,8 +366,8 @@ Describe 'Get-GateLoginPlan' {
 
 Describe 'Connect-GateGraph — UPN oppgitt som tenant' {
     It 'Avviser en UPN og foreslår domenet etter @' {
-        { Connect-GateGraph -TenantId 'admin-12345@fredolsen.onmicrosoft.com' } |
-            Should -Throw -ExpectedMessage '*fredolsen.onmicrosoft.com) or the tenant GUID*'
+        { Connect-GateGraph -TenantId 'admin-12345@northwindtraders.onmicrosoft.com' } |
+            Should -Throw -ExpectedMessage '*northwindtraders.onmicrosoft.com) or the tenant GUID*'
     }
 }
 
@@ -389,10 +389,10 @@ Describe 'Invoke-GateGraphLogin — hele veien fram til Connect-MgGraph, med SDK
 
         $script:RecordA = @{
             username = 't0a-admin@customer-a.onmicrosoft.com'
-            tenantId = 'e137ca5e-2e41-4e9b-a59b-b3360f6c571b'
+            tenantId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
             clientId = '14d82eec-204b-4c2f-b7e8-296a70dab67e'
         }
-        $script:TenantB = '5633285f-092f-4734-a031-449f0e1030ad'
+        $script:TenantB = '11111111-1111-4111-8111-111111111111'
     }
 
     BeforeEach {

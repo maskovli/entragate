@@ -37,14 +37,14 @@ Describe 'Get-GateAzScopes' {
         It 'Spør bare om abonnementer i den innloggede tenanten' {
             InModuleScope EntraGate {
                 $script:askedTenant = $null
-                Mock Get-MgContext { [pscustomobject]@{ TenantId = 'df55caf0-d133-463b-8185-15182f501a6d' } }
+                Mock Get-MgContext { [pscustomobject]@{ TenantId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd' } }
                 Mock Get-AzSubscription {
                     $script:askedTenant = $TenantId
                     @([pscustomobject]@{ Id = 'sub-1'; State = 'Enabled' })
                 }
                 $r = Get-GateAzScopes
                 # Uten dette filteret ble fremmede tenants sine abonnementer også returnert.
-                $script:askedTenant | Should -Be 'df55caf0-d133-463b-8185-15182f501a6d'
+                $script:askedTenant | Should -Be 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
                 $r | Should -Be @('/subscriptions/sub-1')
             }
         }
@@ -66,13 +66,13 @@ Describe 'Get-GateAzScopes' {
             # Get-AzSubscription -TenantId krever GUID; et domene ville feilet.
             InModuleScope EntraGate {
                 $script:askedTenant = $null
-                Mock Get-MgContext { [pscustomobject]@{ TenantId = 'df55caf0-d133-463b-8185-15182f501a6d' } }
+                Mock Get-MgContext { [pscustomobject]@{ TenantId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd' } }
                 Mock Get-AzSubscription {
                     $script:askedTenant = $TenantId
                     @([pscustomobject]@{ Id = 'sub-1'; State = 'Enabled' })
                 }
                 Get-GateAzScopes -TenantId 'contoso.onmicrosoft.com' | Out-Null
-                $script:askedTenant | Should -Be 'df55caf0-d133-463b-8185-15182f501a6d'
+                $script:askedTenant | Should -Be 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
             }
         }
     }

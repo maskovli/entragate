@@ -13,8 +13,8 @@ BeforeAll {
     $script:oldDashboardEnv  = $env:ENTRAGATE_DASHBOARD
     $script:dashboardDir     = Join-Path ([IO.Path]::GetTempPath()) "gate-dashboard-start-$([guid]::NewGuid())"
     $env:ENTRAGATE_DASHBOARD = $script:dashboardDir
-    $script:TidA = '5633285f-092f-4734-a031-449f0e1030ad'
-    $script:TidB = 'df55caf0-d133-463b-8185-15182f501a6d'
+    $script:TidA = '11111111-1111-4111-8111-111111111111'
+    $script:TidB = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
 }
 AfterAll {
     $env:ENTRAGATE_PROFILES  = $script:oldProfilesEnv
@@ -58,7 +58,7 @@ Describe 'Start-EntraGate — tenant-profiler' {
     # Read-Host er én kø for både velgeren og menyen; Connect-GateGraph logger kallene sine.
     BeforeEach {
         InModuleScope EntraGate -Parameters @{ p = $script:profilesPath; a = $script:TidA; b = $script:TidB } {
-            Set-GateProfile -TenantId $a -Name 'Fred Olsen' -Domain 'fredolsen.onmicrosoft.com' -Account 'x@fredolsen.onmicrosoft.com' -Path $p | Out-Null
+            Set-GateProfile -TenantId $a -Name 'Northwind Traders' -Domain 'northwindtraders.onmicrosoft.com' -Account 'x@northwindtraders.onmicrosoft.com' -Path $p | Out-Null
             Set-GateProfile -TenantId $b -Name 'Spirhed'    -Domain 'spirhed.onmicrosoft.com'   -Account 'y@spirhed.onmicrosoft.com'   -Path $p | Out-Null
 
             Mock Clear-Host         { }
@@ -100,7 +100,7 @@ Describe 'Start-EntraGate — tenant-profiler' {
             $script:menu = [System.Collections.Queue]::new([object[]]@('Q'))
             Mock Read-Host { $script:menu.Dequeue() }
 
-            Start-EntraGate -Tenant 'fred olsen' -NoDashboard
+            Start-EntraGate -Tenant 'northwind traders' -NoDashboard
 
             $script:connect[0].TenantId | Should -Be $a
             Should -Invoke Read-Host -Exactly -Times 1
@@ -131,7 +131,7 @@ Describe 'Start-EntraGate — tenant-profiler' {
     }
     It '[T] Change tenant: sesjonen startes på nytt mot valgt profil med -ForceLogin' {
         InModuleScope EntraGate -Parameters @{ a = $script:TidA; b = $script:TidB } {
-            # Oppstart: 2 = Spirhed (= nåværende). Menyen: T, 1 = Fred Olsen, deretter Q i den nye sesjonen.
+            # Oppstart: 2 = Spirhed (= nåværende). Menyen: T, 1 = Northwind Traders, deretter Q i den nye sesjonen.
             $script:menu = [System.Collections.Queue]::new([object[]]@('2', 'T', '1', 'Q'))
             Mock Read-Host { $script:menu.Dequeue() }
 
@@ -143,7 +143,7 @@ Describe 'Start-EntraGate — tenant-profiler' {
             $script:connect[1].TenantId   | Should -Be $a
             $script:connect[1].ForceLogin | Should -BeTrue
             Should -Invoke Read-Host -Exactly -Times 4
-            @($script:cyber | Where-Object { $_.Tag -eq 'AUTH' -and $_.Text -match 'Fred Olsen' }).Count | Should -Be 1
+            @($script:cyber | Where-Object { $_.Tag -eq 'AUTH' -and $_.Text -match 'Northwind Traders' }).Count | Should -Be 1
         }
     }
     It '[T] på tenanten vi allerede er i er en no-op, ikke en ny innlogging' {
@@ -422,7 +422,7 @@ Describe 'Start-EntraGate — [R] Reload module' {
         }
         It '[T] Change tenant deler restart-blokken men importerer ingenting' {
             InModuleScope EntraGate -Parameters @{ b = $script:TidB; a = $script:TidA; p = $script:profilesPath } {
-                Set-GateProfile -TenantId $a -Name 'Fred Olsen' -Domain 'fredolsen.onmicrosoft.com' -Path $p | Out-Null
+                Set-GateProfile -TenantId $a -Name 'Northwind Traders' -Domain 'northwindtraders.onmicrosoft.com' -Path $p | Out-Null
                 Set-GateProfile -TenantId $b -Name 'Spirhed'    -Domain 'spirhed.onmicrosoft.com'   -Path $p | Out-Null
                 $script:menu = [System.Collections.Queue]::new([object[]]@('2', 'T', '1', 'Q'))
                 Mock Read-Host { $script:menu.Dequeue() }

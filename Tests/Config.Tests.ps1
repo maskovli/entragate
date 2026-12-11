@@ -57,8 +57,8 @@ Describe 'ConvertTo-GateConfigTable' {
 
 Describe 'Select-GateTenantConfigKey' {
     It 'Matcher på tenant-GUID' {
-        Select-GateTenantConfigKey -Keys @('df55caf0-d133-463b-8185-15182f501a6d', 'other') `
-            -TenantId 'df55caf0-d133-463b-8185-15182f501a6d' | Should -Be 'df55caf0-d133-463b-8185-15182f501a6d'
+        Select-GateTenantConfigKey -Keys @('dddddddd-dddd-4ddd-8ddd-dddddddddddd', 'other') `
+            -TenantId 'dddddddd-dddd-4ddd-8ddd-dddddddddddd' | Should -Be 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
     }
     It 'Matcher på kontoens domene' {
         Select-GateTenantConfigKey -Keys @('contoso.onmicrosoft.com') `

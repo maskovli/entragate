@@ -16,9 +16,9 @@ BeforeAll {
     $script:cyber       = @()
     $script:GateSession = @{}
 
-    $script:TidA = '5633285f-092f-4734-a031-449f0e1030ad'
-    $script:TidB = 'df55caf0-d133-463b-8185-15182f501a6d'
-    $script:TidC = 'e137ca5e-2e41-4e9b-a59b-b3360f6c571b'
+    $script:TidA = '11111111-1111-4111-8111-111111111111'
+    $script:TidB = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
+    $script:TidC = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'
 
     function New-TempStorePath { Join-Path ([IO.Path]::GetTempPath()) "gate-profiles-$([guid]::NewGuid()).json" }
     function Remove-TempStore {
@@ -39,32 +39,32 @@ Describe 'Profillager — Import/Save/Set/Remove' {
     }
     It 'Set-GateProfile legger til, og Get-GateProfiles sorterer på navn' {
         Set-GateProfile -TenantId $script:TidB -Name 'Spirhed'    -Domain 'spirhed.onmicrosoft.com'   -Account 'a@spirhed.onmicrosoft.com'   -Path $script:store | Out-Null
-        Set-GateProfile -TenantId $script:TidA -Name 'Fred Olsen' -Domain 'fredolsen.onmicrosoft.com' -Account 'b@fredolsen.onmicrosoft.com' -Path $script:store | Out-Null
+        Set-GateProfile -TenantId $script:TidA -Name 'Northwind Traders' -Domain 'northwindtraders.onmicrosoft.com' -Account 'b@northwindtraders.onmicrosoft.com' -Path $script:store | Out-Null
         $p = @(Get-GateProfiles -Path $script:store)
         $p.Count       | Should -Be 2
-        $p[0].Name     | Should -Be 'Fred Olsen'
+        $p[0].Name     | Should -Be 'Northwind Traders'
         $p[1].Name     | Should -Be 'Spirhed'
         $p[0].TenantId | Should -Be $script:TidA
     }
     It 'Oppdaterer på tenant-GUID uten å blanke feltene som ikke er oppgitt' {
-        Set-GateProfile -TenantId $script:TidA -Name 'Fred Olsen' -Domain 'fredolsen.onmicrosoft.com' -Path $script:store | Out-Null
-        Set-GateProfile -TenantId $script:TidA.ToUpper() -Account 'new@fredolsen.onmicrosoft.com' -Touch -Path $script:store | Out-Null
+        Set-GateProfile -TenantId $script:TidA -Name 'Northwind Traders' -Domain 'northwindtraders.onmicrosoft.com' -Path $script:store | Out-Null
+        Set-GateProfile -TenantId $script:TidA.ToUpper() -Account 'new@northwindtraders.onmicrosoft.com' -Touch -Path $script:store | Out-Null
         $p = @(Get-GateProfiles -Path $script:store)
         $p.Count       | Should -Be 1
-        $p[0].Name     | Should -Be 'Fred Olsen'
-        $p[0].Domain   | Should -Be 'fredolsen.onmicrosoft.com'
-        $p[0].Account  | Should -Be 'new@fredolsen.onmicrosoft.com'
+        $p[0].Name     | Should -Be 'Northwind Traders'
+        $p[0].Domain   | Should -Be 'northwindtraders.onmicrosoft.com'
+        $p[0].Account  | Should -Be 'new@northwindtraders.onmicrosoft.com'
         $p[0].LastUsed | Should -Not -BeNullOrEmpty
     }
     It 'Normaliserer GUID og domene til små bokstaver; navn og konto beholdes som skrevet' {
-        $p = Set-GateProfile -TenantId $script:TidA.ToUpper() -Name ' Fred Olsen ' -Domain 'FredOlsen.OnMicrosoft.com' -Account 'Admin@FredOlsen.onmicrosoft.com' -Path $script:store
+        $p = Set-GateProfile -TenantId $script:TidA.ToUpper() -Name ' Northwind Traders ' -Domain 'NorthwindTraders.OnMicrosoft.com' -Account 'Admin@NorthwindTraders.onmicrosoft.com' -Path $script:store
         $p.TenantId | Should -Be $script:TidA
-        $p.Domain   | Should -Be 'fredolsen.onmicrosoft.com'
-        $p.Name     | Should -Be 'Fred Olsen'
-        $p.Account  | Should -Be 'Admin@FredOlsen.onmicrosoft.com'
+        $p.Domain   | Should -Be 'northwindtraders.onmicrosoft.com'
+        $p.Name     | Should -Be 'Northwind Traders'
+        $p.Account  | Should -Be 'Admin@NorthwindTraders.onmicrosoft.com'
     }
     It 'Avviser noe som ikke er en tenant-GUID' {
-        { Set-GateProfile -TenantId 'fredolsen.onmicrosoft.com' -Name 'x' -Path $script:store } | Should -Throw '*tenant GUID*'
+        { Set-GateProfile -TenantId 'northwindtraders.onmicrosoft.com' -Name 'x' -Path $script:store } | Should -Throw '*tenant GUID*'
     }
     It 'LastUsed overlever en rundtur gjennom JSON som tidspunkt' {
         Set-GateProfile -TenantId $script:TidA -Name 'A' -Touch -Path $script:store | Out-Null
@@ -128,7 +128,7 @@ Describe 'Profillager — Import/Save/Set/Remove' {
 Describe 'Find-GateProfile — -Tenant som GUID, domene eller profilnavn' {
     BeforeAll {
         $script:profiles = @(
-            [pscustomobject]@{ Name = 'Fred Olsen'; TenantId = $script:TidA; Domain = 'fredolsen.onmicrosoft.com'; Account = 'x'; LastUsed = $null }
+            [pscustomobject]@{ Name = 'Northwind Traders'; TenantId = $script:TidA; Domain = 'northwindtraders.onmicrosoft.com'; Account = 'x'; LastUsed = $null }
             [pscustomobject]@{ Name = 'Spirhed';    TenantId = $script:TidB; Domain = 'spirhed.onmicrosoft.com';   Account = 'y'; LastUsed = $null }
         )
     }
@@ -136,10 +136,10 @@ Describe 'Find-GateProfile — -Tenant som GUID, domene eller profilnavn' {
         (Find-GateProfile -Value $script:TidB.ToUpper() -Profiles $script:profiles).Name | Should -Be 'Spirhed'
     }
     It 'Matcher domene' {
-        (Find-GateProfile -Value 'FredOlsen.onmicrosoft.com' -Profiles $script:profiles).TenantId | Should -Be $script:TidA
+        (Find-GateProfile -Value 'NorthwindTraders.onmicrosoft.com' -Profiles $script:profiles).TenantId | Should -Be $script:TidA
     }
-    It 'Matcher profilnavn, så `gate -Tenant "fred olsen"` virker' {
-        (Find-GateProfile -Value 'fred olsen' -Profiles $script:profiles).TenantId | Should -Be $script:TidA
+    It 'Matcher profilnavn, så `gate -Tenant "northwind traders"` virker' {
+        (Find-GateProfile -Value 'northwind traders' -Profiles $script:profiles).TenantId | Should -Be $script:TidA
     }
     It 'Gir null uten treff, uten verdi og uten profiler' {
         Find-GateProfile -Value 'contoso.onmicrosoft.com' -Profiles $script:profiles | Should -BeNullOrEmpty
@@ -155,7 +155,7 @@ Describe 'Find-GateProfile — -Tenant som GUID, domene eller profilnavn' {
 Describe 'Select-GateProfile — velgeren' {
     BeforeAll {
         $script:profiles = @(
-            [pscustomobject]@{ Name = 'Fred Olsen'; TenantId = $script:TidA; Domain = 'fredolsen.onmicrosoft.com'; Account = 'a@fredolsen.onmicrosoft.com'; LastUsed = [datetimeoffset]::UtcNow.AddDays(-3) }
+            [pscustomobject]@{ Name = 'Northwind Traders'; TenantId = $script:TidA; Domain = 'northwindtraders.onmicrosoft.com'; Account = 'a@northwindtraders.onmicrosoft.com'; LastUsed = [datetimeoffset]::UtcNow.AddDays(-3) }
             [pscustomobject]@{ Name = 'Spirhed';    TenantId = $script:TidB; Domain = 'spirhed.onmicrosoft.com';   Account = 'b@spirhed.onmicrosoft.com';   LastUsed = [datetimeoffset]::UtcNow.AddDays(-1) }
         )
     }
@@ -177,7 +177,7 @@ Describe 'Select-GateProfile — velgeren' {
     }
     It 'Et tall velger den profilen' {
         Mock Read-Host { '1' }
-        (Select-GateProfile -Profiles $script:profiles).Profile.Name | Should -Be 'Fred Olsen'
+        (Select-GateProfile -Profiles $script:profiles).Profile.Name | Should -Be 'Northwind Traders'
     }
     It 'N spør etter en annen tenant' {
         $script:q = [System.Collections.Queue]::new([object[]]@('n', 'contoso.onmicrosoft.com'))
@@ -223,36 +223,36 @@ Describe 'Update-GateProfileFromSignIn — etter innlogging' {
         Mock Test-GateInteractiveHost { $true }
         Mock Invoke-MgGraphRequest {
             [pscustomobject]@{ value = @([pscustomobject]@{ verifiedDomains = @(
-                [pscustomobject]@{ name = 'fredolsen.com';             isDefault = $true;  isInitial = $false }
-                [pscustomobject]@{ name = 'FredOlsen.onmicrosoft.com'; isDefault = $false; isInitial = $true }
+                [pscustomobject]@{ name = 'northwindtraders.com';             isDefault = $true;  isInitial = $false }
+                [pscustomobject]@{ name = 'NorthwindTraders.onmicrosoft.com'; isDefault = $false; isInitial = $true }
             ) }) }
         }
     }
     AfterEach { Remove-TempStore $script:store }
 
     It 'Kjent tenant: oppdaterer konto og sist brukt stille, uten spørsmål' {
-        Set-GateProfile -TenantId $script:TidA -Name 'Fred Olsen' -Domain 'fredolsen.onmicrosoft.com' -Account 'old@fredolsen.onmicrosoft.com' -Path $script:store | Out-Null
+        Set-GateProfile -TenantId $script:TidA -Name 'Northwind Traders' -Domain 'northwindtraders.onmicrosoft.com' -Account 'old@northwindtraders.onmicrosoft.com' -Path $script:store | Out-Null
         Mock Read-Host { throw 'no prompt expected' }
-        $p = Update-GateProfileFromSignIn -TenantId $script:TidA.ToUpper() -Account 'new@fredolsen.onmicrosoft.com' -TenantName 'Fred Olsen' -Path $script:store
-        $p.Account  | Should -Be 'new@fredolsen.onmicrosoft.com'
+        $p = Update-GateProfileFromSignIn -TenantId $script:TidA.ToUpper() -Account 'new@northwindtraders.onmicrosoft.com' -TenantName 'Northwind Traders' -Path $script:store
+        $p.Account  | Should -Be 'new@northwindtraders.onmicrosoft.com'
         $p.LastUsed | Should -Not -BeNullOrEmpty
-        $p.Name     | Should -Be 'Fred Olsen'
+        $p.Name     | Should -Be 'Northwind Traders'
         Should -Invoke Read-Host -Exactly -Times 0
     }
     It 'Ny tenant, Y + Enter: lagres med org-navnet som navn og initial-domenet fra Graph' {
         $script:q = [System.Collections.Queue]::new([object[]]@('y', ''))
         Mock Read-Host { $script:q.Dequeue() }
-        $p = Update-GateProfileFromSignIn -TenantId $script:TidA -Account 'spirhed-82753@fredolsen.onmicrosoft.com' -TenantName 'Fred Olsen' -Path $script:store
-        $p.Name    | Should -Be 'Fred Olsen'
-        $p.Domain  | Should -Be 'fredolsen.onmicrosoft.com'   # isInitial foran isDefault, små bokstaver
-        $p.Account | Should -Be 'spirhed-82753@fredolsen.onmicrosoft.com'
+        $p = Update-GateProfileFromSignIn -TenantId $script:TidA -Account 'consultant-01@northwindtraders.onmicrosoft.com' -TenantName 'Northwind Traders' -Path $script:store
+        $p.Name    | Should -Be 'Northwind Traders'
+        $p.Domain  | Should -Be 'northwindtraders.onmicrosoft.com'   # isInitial foran isDefault, små bokstaver
+        $p.Account | Should -Be 'consultant-01@northwindtraders.onmicrosoft.com'
         (Get-GateProfiles -Path $script:store)[0].TenantId | Should -Be $script:TidA
-        @($script:cyber | Where-Object { $_.Tag -eq 'OK' -and $_.Text -match "Saved profile 'Fred Olsen'" }).Count | Should -Be 1
+        @($script:cyber | Where-Object { $_.Tag -eq 'OK' -and $_.Text -match "Saved profile 'Northwind Traders'" }).Count | Should -Be 1
     }
     It 'Ny tenant: Enter alene på "lagre?" betyr ja, og eget navn overstyrer forslaget' {
-        $script:q = [System.Collections.Queue]::new([object[]]@('', 'FO Prod'))
+        $script:q = [System.Collections.Queue]::new([object[]]@('', 'NT Prod'))
         Mock Read-Host { $script:q.Dequeue() }
-        (Update-GateProfileFromSignIn -TenantId $script:TidA -Account 'a@b.c' -TenantName 'Fred Olsen' -Path $script:store).Name | Should -Be 'FO Prod'
+        (Update-GateProfileFromSignIn -TenantId $script:TidA -Account 'a@b.c' -TenantName 'Northwind Traders' -Path $script:store).Name | Should -Be 'NT Prod'
     }
     It 'Org-navnet er bare GUID-en (oppslaget feilet): navn må skrives inn, tomt svar spør igjen' {
         $script:q = [System.Collections.Queue]::new([object[]]@('y', '', 'Typed Name'))
@@ -261,28 +261,28 @@ Describe 'Update-GateProfileFromSignIn — etter innlogging' {
     }
     It 'Ny tenant, n: lagres ikke, og neste innlogging spør ikke igjen' {
         Mock Read-Host { 'n' }
-        Update-GateProfileFromSignIn -TenantId $script:TidA -Account 'a@b.c' -TenantName 'Fred Olsen' -Path $script:store | Should -BeNullOrEmpty
+        Update-GateProfileFromSignIn -TenantId $script:TidA -Account 'a@b.c' -TenantName 'Northwind Traders' -Path $script:store | Should -BeNullOrEmpty
         @(Get-GateProfiles -Path $script:store).Count | Should -Be 0
         Should -Invoke Read-Host -Exactly -Times 1
-        Update-GateProfileFromSignIn -TenantId $script:TidA -Account 'a@b.c' -TenantName 'Fred Olsen' -Path $script:store | Should -BeNullOrEmpty
+        Update-GateProfileFromSignIn -TenantId $script:TidA -Account 'a@b.c' -TenantName 'Northwind Traders' -Path $script:store | Should -BeNullOrEmpty
         Should -Invoke Read-Host -Exactly -Times 1   # fortsatt bare det første spørsmålet
     }
     It 'Headless: spør aldri, lagrer ingenting' {
         Mock Test-GateInteractiveHost { $false }
         Mock Read-Host { throw 'no prompt expected' }
-        Update-GateProfileFromSignIn -TenantId $script:TidA -Account 'a@b.c' -TenantName 'Fred Olsen' -Path $script:store | Should -BeNullOrEmpty
+        Update-GateProfileFromSignIn -TenantId $script:TidA -Account 'a@b.c' -TenantName 'Northwind Traders' -Path $script:store | Should -BeNullOrEmpty
         Should -Invoke Read-Host -Exactly -Times 0
     }
     It 'Navnet i config.json ("name") vinner over org-navnet som forslag' {
         $cfg = Join-Path ([IO.Path]::GetTempPath()) "gate-cfg-$([guid]::NewGuid()).json"
         $oldEnv = $env:ENTRAGATE_CONFIG
         try {
-            "{ `"tenants`": { `"$($script:TidA)`": { `"name`": `"FO (prod)`" } } }" | Set-Content -LiteralPath $cfg
+            "{ `"tenants`": { `"$($script:TidA)`": { `"name`": `"NT (prod)`" } } }" | Set-Content -LiteralPath $cfg
             $env:ENTRAGATE_CONFIG = $cfg
             $script:GateConfigCache = $null
             $script:q = [System.Collections.Queue]::new([object[]]@('y', ''))
             Mock Read-Host { $script:q.Dequeue() }
-            (Update-GateProfileFromSignIn -TenantId $script:TidA -Account 'a@b.c' -TenantName 'Fred Olsen' -Path $script:store).Name | Should -Be 'FO (prod)'
+            (Update-GateProfileFromSignIn -TenantId $script:TidA -Account 'a@b.c' -TenantName 'Northwind Traders' -Path $script:store).Name | Should -Be 'NT (prod)'
         } finally {
             $env:ENTRAGATE_CONFIG = $oldEnv
             $script:GateConfigCache = $null
@@ -293,8 +293,8 @@ Describe 'Update-GateProfileFromSignIn — etter innlogging' {
         Mock Invoke-MgGraphRequest { throw 'Forbidden' }
         $script:q = [System.Collections.Queue]::new([object[]]@('y', ''))
         Mock Read-Host { $script:q.Dequeue() }
-        $p = Update-GateProfileFromSignIn -TenantId $script:TidA -Account 'a@b.c' -TenantName 'Fred Olsen' -Path $script:store
-        $p.Name   | Should -Be 'Fred Olsen'
+        $p = Update-GateProfileFromSignIn -TenantId $script:TidA -Account 'a@b.c' -TenantName 'Northwind Traders' -Path $script:store
+        $p.Name   | Should -Be 'Northwind Traders'
         $p.Domain | Should -Be ''
     }
     It 'Kaster aldri — en uskrivbar sti gir en advarsel, ikke en stoppet sesjon' {
@@ -313,7 +313,7 @@ Describe 'Invoke-GateProfileManager — gi nytt navn, fjern, legg til nåværend
         $script:cyber = @()
         Mock Write-Host { }
         Mock Test-GateInteractiveHost { $true }
-        Set-GateProfile -TenantId $script:TidA -Name 'Fred Olsen' -Domain 'fredolsen.onmicrosoft.com' -Path $script:store | Out-Null
+        Set-GateProfile -TenantId $script:TidA -Name 'Northwind Traders' -Domain 'northwindtraders.onmicrosoft.com' -Path $script:store | Out-Null
         Set-GateProfile -TenantId $script:TidB -Name 'Spirhed'    -Domain 'spirhed.onmicrosoft.com'   -Path $script:store | Out-Null
     }
     AfterEach { Remove-TempStore $script:store }
@@ -324,10 +324,10 @@ Describe 'Invoke-GateProfileManager — gi nytt navn, fjern, legg til nåværend
         Should -Invoke Read-Host -Exactly -Times 1
     }
     It 'Gir nytt navn' {
-        $script:q = [System.Collections.Queue]::new([object[]]@('1', 'r', 'Fred Olsen AS', ''))
+        $script:q = [System.Collections.Queue]::new([object[]]@('1', 'r', 'Northwind Traders AS', ''))
         Mock Read-Host { $script:q.Dequeue() }
         Invoke-GateProfileManager -Path $script:store
-        (Find-GateProfile -Value $script:TidA -Profiles (Get-GateProfiles -Path $script:store)).Name | Should -Be 'Fred Olsen AS'
+        (Find-GateProfile -Value $script:TidA -Profiles (Get-GateProfiles -Path $script:store)).Name | Should -Be 'Northwind Traders AS'
     }
     It 'Fjerner etter bekreftelse; N avbryter' {
         $script:q = [System.Collections.Queue]::new([object[]]@('2', 'd', 'n', '2', 'd', 'y', ''))
@@ -335,7 +335,7 @@ Describe 'Invoke-GateProfileManager — gi nytt navn, fjern, legg til nåværend
         Invoke-GateProfileManager -Path $script:store
         $left = @(Get-GateProfiles -Path $script:store)
         $left.Count   | Should -Be 1
-        $left[0].Name | Should -Be 'Fred Olsen'
+        $left[0].Name | Should -Be 'Northwind Traders'
     }
     It '[A] legger til nåværende tenant når den ikke er lagret (veien tilbake etter "n")' {
         Add-GateDeclinedTenant -TenantId $script:TidC -Path $script:store

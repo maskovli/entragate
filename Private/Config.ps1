@@ -8,7 +8,7 @@
 #   {
 #     "default": { "breakGlassPrefix": "breakglass" },
 #     "tenants": {
-#       "df55caf0-d133-463b-8185-15182f501a6d": {
+#       "dddddddd-dddd-4ddd-8ddd-dddddddddddd": {
 #         "name": "Spirhed",
 #         "breakGlassExclusionGroup": "CA90-Exclude-BreakGlass",
 #         "breakGlassPrefix": "brkglss"

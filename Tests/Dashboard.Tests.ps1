@@ -6,7 +6,7 @@
 
 BeforeAll {
     Import-Module "$PSScriptRoot/../EntraGate.psd1" -Force -ErrorAction Stop
-    $script:Tid = 'df55caf0-d133-463b-8185-15182f501a6d'
+    $script:Tid = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
     # Fast "nå" så tidstekster ("as of 14:02", "since 14 Oct") er deterministiske.
     $script:Now = [datetimeoffset]::new(2026, 10, 21, 14, 2, 0, [timespan]::FromHours(2))
     # $script:Now er et fast tidspunkt (12:02Z), som nedtellingstestene regner mot. Tidstekstene
@@ -104,10 +104,10 @@ Describe 'New-GateDashboardSection — konvolutten' {
     }
     It 'New-GateDashboardState har alle seksjoner Skipped i samlerekkefølge: billige først, app-credentials sist' {
         InModuleScope EntraGate {
-            $st = New-GateDashboardState -TenantId 'DF55CAF0-D133-463B-8185-15182F501A6D' -BudgetSeconds 25
+            $st = New-GateDashboardState -TenantId 'dddddddd-dddd-4ddd-8ddd-dddddddddddd' -BudgetSeconds 25
             @($st.Sections.Keys) | Should -Be @('Pim', 'Ca', 'Risk', 'Reviews', 'BreakGlass', 'Secrets')
             @($st.Sections.Values | ForEach-Object Status | Sort-Object -Unique) | Should -Be @('Skipped')
-            $st.TenantId | Should -Be 'df55caf0-d133-463b-8185-15182f501a6d'
+            $st.TenantId | Should -Be 'dddddddd-dddd-4ddd-8ddd-dddddddddddd'
             $null -eq $st.CollectedAt | Should -BeTrue
         }
     }
@@ -867,7 +867,7 @@ Describe 'Snapshot — ~/.entragate/dashboard/<tenant>.json, best-effort' {
     }
     It 'Et snapshot for en annen tenant, en annen versjon eller uten tidspunkt avvises' {
         InModuleScope EntraGate -Parameters @{ tid = $script:Tid; dir = $script:dir; now = $script:Now } {
-            $other = '5633285f-092f-4734-a031-449f0e1030ad'
+            $other = '11111111-1111-4111-8111-111111111111'
             $st = New-GateDashboardState -TenantId $other; $st.CollectedAt = $now
             Save-GateDashboardSnapshot -State $st -Directory $dir | Should -BeTrue
             $doc = Get-Content -LiteralPath (Join-Path $dir "$other.json") -Raw | ConvertFrom-Json

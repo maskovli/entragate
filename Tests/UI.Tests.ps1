@@ -146,7 +146,7 @@ Describe 'Show-GateHeader' {
     }
 
     It 'Alle linjer i boksen er nøyaktig like brede (synlig bredde)' {
-        $lines = Get-HeaderLines @{ Width = 105; Account = 'shadm-65281@spirhed.onmicrosoft.com'; TenantName = 'spirhed'; TenantId = 'df55caf0-d133-463b-8185-15182f501a6d' }
+        $lines = Get-HeaderLines @{ Width = 105; Account = 'admin-00001@spirhed.onmicrosoft.com'; TenantName = 'spirhed'; TenantId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd' }
         @($lines).Count | Should -BeGreaterThan 10
         $widths = @($lines | ForEach-Object { $_.Length } | Sort-Object -Unique)
         $widths | Should -HaveCount 1
