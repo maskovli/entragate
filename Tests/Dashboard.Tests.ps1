@@ -9,6 +9,12 @@ BeforeAll {
     $script:Tid = 'df55caf0-d133-463b-8185-15182f501a6d'
     # Fast "nå" så tidstekster ("as of 14:02", "since 14 Oct") er deterministiske.
     $script:Now = [datetimeoffset]::new(2026, 10, 21, 14, 2, 0, [timespan]::FromHours(2))
+    # $script:Now er et fast tidspunkt (12:02Z), som nedtellingstestene regner mot. Tidstekstene
+    # ("as of 14:02", "since 09:02") vises derimot i lokal tid, så de testene trenger klokkeslett
+    # som er 14:02 og 09:02 *lokalt* på maskinen som kjører suiten. Ellers står det 12:02 på en
+    # UTC-runner (CI var rød på det, 2026-10-21) og en annen dato i NZ eller på Hawaii.
+    $script:LocalNow     = [datetimeoffset]::new([datetime]::new(2026, 10, 21, 14, 2, 0, [DateTimeKind]::Local))
+    $script:LocalWeekAgo = [datetimeoffset]::new([datetime]::new(2026, 10, 14, 9, 2, 0, [DateTimeKind]::Local))
 
     function New-FakeGraphError {
         param([string]$Body, [string]$Message = 'Response status code does not indicate success: BadRequest (Bad Request).', [int]$StatusCode = 0)
@@ -580,12 +586,12 @@ Describe 'Get-GateDashboardLines — gruppert etter alvorlighet, ærlig om det s
         }
     }
     It 'Overskriften teller gruppene og sier når tallene er fra' {
-        InModuleScope EntraGate -Parameters @{ now = $script:Now } {
+        InModuleScope EntraGate -Parameters @{ now = $script:Now; localNow = $script:LocalNow; weekAgo = $script:LocalWeekAgo } {
             $lines = Get-GateDashboardLines -State $script:st -Now $now
-            $h = (Format-GateDashboardHeadline -Lines $lines -AsOf $script:st.CollectedAt -Now $now) -replace "`e\[[0-9;]*m", ''
+            $h = (Format-GateDashboardHeadline -Lines $lines -AsOf $localNow -Now $localNow) -replace "`e\[[0-9;]*m", ''
             $h | Should -Be '3 need attention · 2 healthy · 1 not assessed · as of 14:02'
             $one = @($lines | Where-Object Name -in 'Risk', 'Pim')
-            $h1 = (Format-GateDashboardHeadline -Lines $one -AsOf $now.AddDays(-7).AddHours(-5) -Cached -Now $now) -replace "`e\[[0-9;]*m", ''
+            $h1 = (Format-GateDashboardHeadline -Lines $one -AsOf $weekAgo -Cached -Now $localNow) -replace "`e\[[0-9;]*m", ''
             $h1 | Should -Be '1 needs attention · 1 healthy · 0 not assessed · as of 14 Oct 09:02 · cached, refreshing…'
         }
     }
@@ -733,8 +739,9 @@ Describe 'Nedtelling ved menyprompten — beslutning, tegnesekvens, venteløkke 
 }
 
 Describe 'Delta — hva som har endret seg siden forrige snapshot' {
+    # Hele blokken handler om tidstekster i lokal tid, så "nå" er lokalt 14:02 (se BeforeAll øverst).
     BeforeEach {
-        InModuleScope EntraGate -Parameters @{ tid = $script:Tid; now = $script:Now } {
+        InModuleScope EntraGate -Parameters @{ tid = $script:Tid; now = $script:LocalNow } {
             $script:cur = New-GateDashboardState -TenantId $tid; $script:cur.CollectedAt = $now
             $script:cur.Sections.Secrets = New-GateDashboardSection -Name Secrets -Status Ok -Value @{ Expired = 137; Expiring = 4; WindowDays = 30 }
             $script:cur.Sections.Risk    = New-GateDashboardSection -Name Risk    -Status Ok -Value @{ Total = 2; High = 2 }
@@ -756,7 +763,7 @@ Describe 'Delta — hva som har endret seg siden forrige snapshot' {
         }
     }
     It 'Delta-teksten: "+3 since 14 Oct", "-2 since 09:15" samme dag, tom for 0, med år når det er et annet' {
-        InModuleScope EntraGate -Parameters @{ now = $script:Now } {
+        InModuleScope EntraGate -Parameters @{ now = $script:LocalNow } {
             Format-GateDashboardDelta -Delta 3  -Since $now.AddDays(-7)   -Now $now | Should -Be '+3 since 14 Oct'
             Format-GateDashboardDelta -Delta -2 -Since $now.AddHours(-5)  -Now $now | Should -Be '-2 since 09:02'
             Format-GateDashboardDelta -Delta 0  -Since $now.AddDays(-7)   -Now $now | Should -Be ''
@@ -764,7 +771,7 @@ Describe 'Delta — hva som har endret seg siden forrige snapshot' {
         }
     }
     It 'Linjen viser deltaet ved telleren som endret seg' {
-        InModuleScope EntraGate -Parameters @{ now = $script:Now } {
+        InModuleScope EntraGate -Parameters @{ now = $script:LocalNow } {
             $sec = (Get-GateDashboardLines -State $script:cur -Previous $script:prev -Now $now | Where-Object Name -eq 'Secrets').Text -replace "`e\[[0-9;]*m", ''
             $sec | Should -Match '137 expired \(\+3 since 14 Oct\), 4 expiring \(-1 since 14 Oct\)'
             $risk = (Get-GateDashboardLines -State $script:cur -Previous $script:prev -Now $now | Where-Object Name -eq 'Risk').Text

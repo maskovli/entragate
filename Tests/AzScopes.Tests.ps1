@@ -5,6 +5,19 @@
 
 BeforeAll {
     Import-Module "$PSScriptRoot/../EntraGate.psd1" -Force -ErrorAction Stop
+
+    # Mock needs a command to attach to. GitHub-hosted runners ship Az.Accounts, a
+    # contributor's machine often does not, and without this stub every test below fails
+    # there with "Could not find Command Get-AzSubscription". An advanced function, so the
+    # -ErrorAction/-WarningAction the production code passes bind as on the real cmdlet.
+    if (-not (Get-Command Get-AzSubscription -ErrorAction SilentlyContinue)) {
+        function global:Get-AzSubscription { [CmdletBinding()] param([string]$TenantId) }
+        $script:AzSubscriptionStubbed = $true
+    }
+}
+
+AfterAll {
+    if ($script:AzSubscriptionStubbed) { Remove-Item Function:\Get-AzSubscription -ErrorAction SilentlyContinue }
 }
 
 Describe 'Get-GateAzScopes' {

@@ -117,9 +117,30 @@ Describe 'ConvertTo-PostureOsVersion — mobile and edge cases' {
 
 Describe 'Get-PostureOsSupportStatus' {
 
+    BeforeAll {
+        # Judge every verdict against a fixed day, not the clock. The shipped table holds real
+        # end-of-updates dates, so a clock-driven test flips as those dates pass: 23H2 went from
+        # EditionDependent to Unsupported on 2026-11-10 and turned CI red with no code change.
+        # 2026-10-01 is inside the window this table was compiled for (asOf 2026-08-25): 23H2
+        # straddles its two dates, 24H2 is ending soon, 25H2 is supported.
+        #
+        # The table is loaded again under the pinned clock, so its age is judged on that day too.
+        # The copy loaded on the real clock is kept for the one test whose job is to fail when
+        # the shipped table has gone stale: that test should be the only red line, with its
+        # own message, not the trigger for every verdict test below.
+        $script:ShippedLifecycle = $script:Lifecycle
+        Mock Get-Date -ModuleName EntraPosture { [datetime]::new(2026, 10, 1, 12, 0, 0) }
+        $script:Lifecycle = Get-PostureOsLifecycle
+    }
+
+    AfterAll {
+        $script:Lifecycle = $script:ShippedLifecycle
+    }
+
     It 'Loads a lifecycle table that is not stale' {
-        $script:Lifecycle.Loaded  | Should -BeTrue
-        $script:Lifecycle.IsStale | Should -BeFalse -Because 'a shipped table must be current when committed'
+        $script:ShippedLifecycle.Loaded  | Should -BeTrue
+        $script:ShippedLifecycle.IsStale | Should -BeFalse -Because ('a shipped table must be current when committed; refresh {0} (asOf {1}, stale after {2} days)' -f
+            $script:ShippedLifecycle.Path, $script:ShippedLifecycle.AsOf, $script:ShippedLifecycle.StaleAfterDays)
     }
 
     It 'Names the release for a supported Windows build' {

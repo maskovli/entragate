@@ -26,8 +26,10 @@ the installer for a snapshot instead of a symlink, `-Uninstall` to remove it.
 Invoke-Pester ./Tests/ -Output Detailed
 ```
 
-Pester 5 is required (`Install-Module Pester -MinimumVersion 5.7.1 -Scope CurrentUser`). The
-suite needs no tenant and no sign-in: Graph, Az and prompt calls are mocked. CI
+Pester 5 is required (`Install-Module Pester -MinimumVersion 5.7.1 -Scope CurrentUser`), and so is
+`Microsoft.Graph.Authentication` 2.15.0 or newer, because the module imports it when it loads. The
+suite needs no tenant and no sign-in: Graph, Az and prompt calls are mocked, and the Az modules
+do not have to be installed. It passes in any timezone. CI
 (`.github/workflows/ci.yml`) runs the same command on Ubuntu, Windows and macOS for every
 pull request, plus PSScriptAnalyzer over the module. New behaviour comes with a test, and
 a bug fix comes with a test that failed before the fix where that is practical.

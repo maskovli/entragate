@@ -168,6 +168,29 @@ Applies to all `_standalone/` scripts (module code uses `Connect-GateGraph` per 
 pwsh -Command "Invoke-Pester ./Tests/ -Output Detailed"
 ```
 
+Tests must pass on any machine, in any timezone, on any day. CI runs in UTC; Marius runs in Oslo.
+Three problems of this kind were found and fixed on 2026-12-11 (CI on `main` had been red since
+2026-10-21):
+
+- **Local-time text**: functions that render "as of 14:02" call `.ToLocalTime()`. Assert against a
+  local wall-clock fixture (`[datetimeoffset]::new([datetime]::new(..., [DateTimeKind]::Local))`,
+  see `$script:LocalNow` in `Tests/Dashboard.Tests.ps1`), never against a fixed-offset instant.
+  Countdown tests that need an exact instant keep `$script:Now` (12:02Z)
+- **Real-world dates**: never judge shipped data (OS lifecycle table) against the real clock.
+  `Tests/Posture.OsVersion.Tests.ps1` mocks `Get-Date` in `EntraPosture` to 2026-10-01. The single
+  "table is not stale" test uses the real clock on purpose and starts failing on 2027-02-21
+  (asOf 2026-08-25 + 180 days): that is the signal to refresh `posture/data/os-lifecycle.json`
+- **Optional modules**: a test that mocks an Az cmdlet must stub it when Az is not installed
+  (`Tests/AzScopes.Tests.ps1`). GitHub runners ship Az, so CI does not catch this
+
+## Publishing (repository is private as of 2026-12-11)
+
+A pre-publication scan of the full history found customer-identifying data in tests (a real
+customer name and tenant domain, a consultant account in that tenant, a real-looking privileged
+admin UPN, possibly real tenant GUIDs) and Spirhed product strategy (`pulse/docs/PRODUCT.md`).
+Do not change visibility to public until these are removed from the files *and* from history.
+Use fictional values only: `contoso.onmicrosoft.com`, `fabrikam.example`, obviously fake GUIDs.
+
 ## Commit policy
 
 All commits are made by **Marius A. Skovli**.
